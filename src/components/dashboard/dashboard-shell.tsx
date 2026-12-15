@@ -148,6 +148,39 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
     ...(canManage
       ? [
           {
+            href: "/dashboard/contratos",
+            label: "Contratos",
+            iconKey: "contracts" as const,
+          },
+          {
+            href: "/dashboard/financeiro",
+            label: "Financeiro",
+            iconKey: "finance" as const,
+          },
+          {
+            href: "/dashboard/loja",
+            label: "Loja / Vendas",
+            iconKey: "store" as const,
+          },
+          {
+            href: "/dashboard/rh",
+            label: "RH & Folha",
+            iconKey: "hr" as const,
+          },
+        ]
+      : []),
+    ...(ctx.role !== "TUTOR"
+      ? [
+          {
+            href: "/dashboard/holerites",
+            label: "Meus Holerites",
+            iconKey: "payslips" as const,
+          },
+        ]
+      : []),
+    ...(canManage
+      ? [
+          {
             href: "/dashboard/equipe",
             label: "Equipe & Filiais",
             iconKey: "team" as const,

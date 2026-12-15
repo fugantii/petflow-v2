@@ -50,6 +50,15 @@ export interface BranchItem {
   longitude?: number | null;
   closingTime: string;
   lateFeePerBlock: number;
+  lateFeeBlockMinutes?: number;
+  price1xWeek?: number;
+  price2xWeek?: number;
+  price3xWeek?: number;
+  price4xWeek?: number;
+  price5xWeek?: number;
+  extraDayPrice?: number;
+  defaultHotelDailyRate?: number;
+  siblingDiscountPercent?: number;
   breakfastTime: string;
   lunchTime: string;
   dinnerTime: string;

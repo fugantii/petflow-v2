@@ -145,6 +145,7 @@ model Tenant {
   ledgerEntries      LedgerEntry[]
   expenseEntries     ExpenseEntry[]
   payrollRecords     StaffPayrollRecord[]
+  storeProducts      StoreProduct[]
   messages           Message[]
 }
 
@@ -158,6 +159,15 @@ model Branch {
   longitude                   Float?
   closingTime                 String  @default("19:00")
   lateFeePerBlock             Decimal @default(0) @db.Decimal(10, 2)
+  lateFeeBlockMinutes         Int     @default(30)
+  price1xWeek                 Decimal @default(350) @db.Decimal(10, 2)
+  price2xWeek                 Decimal @default(620) @db.Decimal(10, 2)
+  price3xWeek                 Decimal @default(850) @db.Decimal(10, 2)
+  price4xWeek                 Decimal @default(1050) @db.Decimal(10, 2)
+  price5xWeek                 Decimal @default(1200) @db.Decimal(10, 2)
+  extraDayPrice               Decimal @default(110) @db.Decimal(10, 2)
+  defaultHotelDailyRate       Decimal @default(140) @db.Decimal(10, 2)
+  siblingDiscountPercent      Decimal @default(10) @db.Decimal(5, 2)
   breakfastTime               String  @default("08:30")
   lunchTime                   String  @default("12:00")
   dinnerTime                  String  @default("18:00")
@@ -179,6 +189,7 @@ model Branch {
   ledgerEntries      LedgerEntry[]
   expenseEntries     ExpenseEntry[]
   payrollRecords     StaffPayrollRecord[]
+  storeProducts      StoreProduct[]
   messages           Message[]
 
   @@index([tenantId])
@@ -600,6 +611,23 @@ model StaffPayrollRecord {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, branchId, referenceMonth])
+}
+
+model StoreProduct {
+  id        String   @id @default(cuid())
+  tenantId  String
+  branchId  String
+  name      String
+  category  String
+  price     Decimal  @db.Decimal(10, 2)
+  stockQty  Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, branchId])
 }
 
 model Message {

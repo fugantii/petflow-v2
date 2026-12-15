@@ -10,6 +10,11 @@ import { prisma } from "@/lib/prisma";
 export interface DogActionResult {
   ok: boolean;
   message: string;
+  addendumOffer?: {
+    tutorId: string;
+    tutorName: string;
+    dogName: string;
+  } | null;
 }
 
 const saveDogSchema = z.object({
@@ -121,12 +126,22 @@ export async function saveDogAction(
       tenantId,
       branchId,
     },
-    select: { id: true },
+    select: {
+      id: true,
+      fixedWeekdays: true,
+    },
   });
 
   if (!existingDog) {
     return { ok: false, message: "Cão não encontrado nesta filial." };
   }
+
+  const previousWeekdays = Array.from(new Set(existingDog.fixedWeekdays)).sort(
+    (a, b) => a - b
+  );
+  const fixedWeekdaysChanged =
+    previousWeekdays.length !== uniqueWeekdays.length ||
+    previousWeekdays.some((d, idx) => d !== uniqueWeekdays[idx]);
 
   await prisma.$transaction(async (tx) => {
     await tx.dog.update({
@@ -160,11 +175,42 @@ export async function saveDogAction(
     });
   });
 
+  let addendumOffer: DogActionResult["addendumOffer"] = null;
+  if (
+    fixedWeekdaysChanged &&
+    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)
+  ) {
+    const signedContract = await prisma.contract.findFirst({
+      where: {
+        tenantId,
+        branchId,
+        tutorId: { in: data.tutorIds },
+        status: "SIGNED",
+      },
+      include: {
+        tutor: { select: { id: true, name: true } },
+      },
+      orderBy: { signedAt: "desc" },
+    });
+    if (signedContract) {
+      addendumOffer = {
+        tutorId: signedContract.tutor.id,
+        tutorName: signedContract.tutor.name,
+        dogName: data.name,
+      };
+    }
+  }
+
   revalidatePath("/dashboard/caes");
   revalidatePath("/dashboard/tutores");
+  revalidatePath("/dashboard/contratos");
   revalidatePath("/dashboard");
   revalidatePath("/tutor");
-  return { ok: true, message: "Cadastro do cão atualizado com sucesso." };
+  return {
+    ok: true,
+    message: "Cadastro do cão atualizado com sucesso.",
+    addendumOffer,
+  };
 }
 
 export async function addVaccineRecordAction(

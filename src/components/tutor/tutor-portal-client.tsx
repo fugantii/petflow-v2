@@ -10,10 +10,14 @@ import {
   Car,
   CheckCircle2,
   Clock,
+  CreditCard,
   Dog as DogIcon,
+  FileCheck2,
+  FileSignature,
   Lock,
   MapPin,
   MapPinCheck,
+  Printer,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -22,7 +26,14 @@ import {
   Utensils,
   X,
 } from "lucide-react";
-import type { BathStatus, HotelReservationStatus } from "@prisma/client";
+import type {
+  BathStatus,
+  ContractStatus,
+  ContractType,
+  HotelReservationStatus,
+  LedgerCategory,
+  LedgerStatus,
+} from "@prisma/client";
 import {
   confirmGateArrivalAction,
   requestBathFromTutorAction,
@@ -47,6 +58,10 @@ import {
   calculateHaversineDistanceMeters,
   formatDistanceLabel,
 } from "@/lib/geo";
+import {
+  formatCurrencyBRL,
+  formatReferenceMonthLabel,
+} from "@/lib/pricing";
 import { useRouter } from "next/navigation";
 
 export interface TutorDogCardData {
@@ -123,8 +138,45 @@ export interface TutorCoTutorSummary {
   email: string;
 }
 
+export interface TutorApprovedAdaptationItem {
+  id: string;
+  dogName: string;
+  branchName: string;
+  date: string;
+  adaptationReport: string;
+  approvedAt: string;
+}
+
+export interface TutorContractSummary {
+  id: string;
+  type: ContractType;
+  title: string;
+  contentHtml: string;
+  monthlyAmount: number;
+  status: ContractStatus;
+  branchName: string;
+  tutorName: string;
+  signedAt: string | null;
+  signedIp: string | null;
+  createdAt: string;
+}
+
+export interface TutorLedgerSummary {
+  id: string;
+  category: LedgerCategory;
+  description: string;
+  amount: number;
+  referenceMonth: string;
+  status: LedgerStatus;
+  dogName: string | null;
+  paidAt: string | null;
+  createdAt: string;
+}
+
 interface TutorPortalClientProps {
   todaySP: string;
+  currentMonthSP: string;
+  tenantName: string;
   hasExemptBenefit: boolean;
   dogs: TutorDogCardData[];
   activePickupNotices: TutorActivePickupNotice[];
@@ -132,8 +184,43 @@ interface TutorPortalClientProps {
   recentBaths: TutorBathOrderSummary[];
   recentHotelReservations: TutorHotelOrderSummary[];
   coTutors: TutorCoTutorSummary[];
+  approvedAdaptations: TutorApprovedAdaptationItem[];
+  contracts: TutorContractSummary[];
+  ledgerEntries: TutorLedgerSummary[];
   authorizedPickupsText: string | null;
 }
+
+const LEDGER_CATEGORY_LABELS: Record<LedgerCategory, string> = {
+  MONTHLY: "Mensalidade",
+  EXTRA_DAY: "Dia Extra",
+  HOTEL: "Hotel",
+  BATH: "Banho & Tosa",
+  STORE: "Loja / Produtos",
+  LATE_FEE: "Taxa de Atraso",
+  DISCOUNT: "Desconto",
+};
+
+const LEDGER_STATUS_META: Record<
+  LedgerStatus,
+  { label: string; className: string }
+> = {
+  OPEN: {
+    label: "Em aberto",
+    className: "bg-amber-100 text-amber-900",
+  },
+  PAID: {
+    label: "Pago",
+    className: "bg-emerald-100 text-emerald-900",
+  },
+  EXEMPT: {
+    label: "Isento",
+    className: "bg-[#FFF8E6] text-[#8A5A00]",
+  },
+  WAIVED: {
+    label: "Dispensado",
+    className: "bg-stone-100 text-stone-700",
+  },
+};
 
 const ESTIMATED_OPTIONS = [
   "Em 20 min",
@@ -166,6 +253,8 @@ const DOG_TODAY_STATUS_META: Record<
 
 export function TutorPortalClient({
   todaySP,
+  currentMonthSP,
+  tenantName,
   hasExemptBenefit,
   dogs,
   activePickupNotices,
@@ -173,6 +262,9 @@ export function TutorPortalClient({
   recentBaths,
   recentHotelReservations,
   coTutors,
+  approvedAdaptations,
+  contracts,
+  ledgerEntries,
   authorizedPickupsText,
 }: TutorPortalClientProps) {
   const router = useRouter();
@@ -221,6 +313,79 @@ export function TutorPortalClient({
   const [hotelCheckIn, setHotelCheckIn] = useState(todaySP);
   const [hotelCheckOut, setHotelCheckOut] = useState(todaySP);
   const [hotelNotes, setHotelNotes] = useState("");
+
+  // Contratos & Assinatura Digital com IP
+  const [activeContractModal, setActiveContractModal] =
+    useState<TutorContractSummary | null>(null);
+  const [contractAccepted, setContractAccepted] = useState(false);
+  const [signingContract, setSigningContract] = useState(false);
+  const [signError, setSignError] = useState<string | null>(null);
+
+  const pendingContracts = useMemo(
+    () => contracts.filter((c) => c.status === "PENDING_SIGNATURE"),
+    [contracts]
+  );
+
+  const currentMonthFinance = useMemo(() => {
+    const entries = ledgerEntries.filter(
+      (e) => e.referenceMonth === currentMonthSP
+    );
+    const openTotal = entries
+      .filter((e) => e.status === "OPEN")
+      .reduce((acc, e) => acc + e.amount, 0);
+    const paidTotal = entries
+      .filter((e) => e.status === "PAID")
+      .reduce((acc, e) => acc + e.amount, 0);
+    const exemptCount = entries.filter(
+      (e) => e.status === "EXEMPT" || e.status === "WAIVED"
+    ).length;
+    return { openTotal, paidTotal, exemptCount };
+  }, [ledgerEntries, currentMonthSP]);
+
+  function openContractModal(contract: TutorContractSummary) {
+    setActiveContractModal(contract);
+    setContractAccepted(false);
+    setSignError(null);
+  }
+
+  async function handleSignContract() {
+    if (!activeContractModal || !contractAccepted) return;
+    setSigningContract(true);
+    setSignError(null);
+
+    try {
+      const res = await fetch(
+        `/api/tutor/contracts/${activeContractModal.id}/sign`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ accepted: true }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setSignError(data?.error || "Não foi possível assinar o contrato.");
+        setSigningContract(false);
+        return;
+      }
+
+      setActiveContractModal({
+        ...activeContractModal,
+        status: "SIGNED",
+        signedAt: data.signedAt,
+        signedIp: data.signedIp,
+      });
+      setFeedback({
+        type: "success",
+        text: data.message || "Documento assinado digitalmente com sucesso!",
+      });
+      setSigningContract(false);
+      router.refresh();
+    } catch {
+      setSignError("Erro de conexão ao registrar assinatura digital.");
+      setSigningContract(false);
+    }
+  }
 
   function togglePickupDog(id: string) {
     setSelectedPickupDogIds((prev) =>
@@ -384,8 +549,39 @@ export function TutorPortalClient({
   );
 
   return (
-    <div className="space-y-8">
-      {hasExemptBenefit ? (
+    <>
+      <div className={`space-y-8 ${activeContractModal ? "print:hidden" : ""}`}>
+        {pendingContracts.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#7C4A21] bg-[#FFF8EE] p-4 shadow-sm">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+                <FileSignature className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[#3E2723]">
+                  Você tem um Contrato/Aditivo aguardando sua assinatura digital
+                </p>
+                <p className="text-xs text-[#6D4C41]">
+                  {pendingContracts[0].title} • Mensalidade:{" "}
+                  <strong>
+                    {formatCurrencyBRL(pendingContracts[0].monthlyAmount)}
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openContractModal(pendingContracts[0])}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#7C4A21] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#653B19] sm:text-sm"
+            >
+              <FileSignature className="h-4 w-4" />
+              Ler e Assinar
+            </button>
+          </div>
+        ) : null}
+
+        {hasExemptBenefit ? (
         <div className="flex items-center gap-2.5 rounded-2xl border border-[#E6D9C8] bg-[#FFF8E6] px-4 py-3 text-sm font-medium text-[#8A5A00]">
           <ShieldCheck className="h-4 w-4 shrink-0" />
           Benefício Sócio/Equipe ativo: seus cães possuem isenção de cobrança (Custo Zero) para Creche, Hotel e Banho.
@@ -1012,6 +1208,217 @@ export function TutorPortalClient({
       {/* ==================================================================== */}
       <TutorStaysSection stays={hotelStays} />
 
+      {/* ==================================================================== */}
+      {/* BLOCO 5: RELATÓRIOS DE ADAPTAÇÃO APROVADOS                           */}
+      {/* ==================================================================== */}
+      {approvedAdaptations.length > 0 ? (
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-[#7C4A21]" />
+            <h2 className="text-xl font-semibold text-[#3E2723]">
+              Relatórios de Adaptação Aprovados ({approvedAdaptations.length})
+            </h2>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {approvedAdaptations.map((item) => (
+              <div
+                key={item.id}
+                className="space-y-2.5 rounded-2xl border border-[#E6D9C8] bg-white p-5 shadow-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-bold text-[#3E2723]">
+                      {item.dogName}
+                    </h3>
+                    <p className="text-xs text-[#6D4C41]">
+                      {item.branchName} • Avaliação em {formatDateBR(item.date)}
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Aprovado pela Unidade
+                  </span>
+                </div>
+                <p className="rounded-xl border border-[#EFE6DA] bg-[#FAF6F0] p-3 text-xs leading-relaxed text-[#3E2723]">
+                  {item.adaptationReport}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* ==================================================================== */}
+      {/* BLOCO 6: FINANCEIRO & CONTRATOS                                      */}
+      {/* ==================================================================== */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CreditCard className="h-5 w-5 text-[#7C4A21]" />
+            <h2 className="text-xl font-semibold text-[#3E2723]">
+              Financeiro & Contratos
+            </h2>
+          </div>
+          <span className="rounded-full border border-[#E6D9C8] bg-white px-3 py-1 text-xs font-semibold text-[#6D4C41]">
+            Competência atual: {formatReferenceMonthLabel(currentMonthSP)}
+          </span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-[#E6D9C8] bg-white p-4 shadow-xs">
+            <p className="text-xs font-semibold uppercase text-[#6D4C41]">
+              Em Aberto ({formatReferenceMonthLabel(currentMonthSP)})
+            </p>
+            <p className="mt-1 text-2xl font-bold text-amber-800">
+              {formatCurrencyBRL(currentMonthFinance.openTotal)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E6D9C8] bg-white p-4 shadow-xs">
+            <p className="text-xs font-semibold uppercase text-[#6D4C41]">
+              Pago no Mês
+            </p>
+            <p className="mt-1 text-2xl font-bold text-emerald-800">
+              {formatCurrencyBRL(currentMonthFinance.paidTotal)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E6D9C8] bg-white p-4 shadow-xs">
+            <p className="text-xs font-semibold uppercase text-[#6D4C41]">
+              Lançamentos Isentos
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[#7C4A21]">
+              {hasExemptBenefit
+                ? "Benefício Ativo"
+                : `${currentMonthFinance.exemptCount} item(ns)`}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-2">
+          {/* Extrato Financeiro */}
+          <div className="rounded-2xl border border-[#E6D9C8] bg-white p-5 shadow-xs">
+            <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-[#3E2723]">
+              <CreditCard className="h-4 w-4 text-[#7C4A21]" />
+              Extrato de Lançamentos ({ledgerEntries.length})
+            </h3>
+            {ledgerEntries.length === 0 ? (
+              <p className="rounded-xl bg-[#FAF6F0] px-4 py-4 text-xs text-[#6D4C41]">
+                Nenhum lançamento financeiro registrado até o momento.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {ledgerEntries.map((entry) => {
+                  const statusMeta = LEDGER_STATUS_META[entry.status];
+                  return (
+                    <div
+                      key={entry.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0]/60 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#3E2723]">
+                          {entry.description}
+                        </p>
+                        <p className="text-[11px] text-[#6D4C41]">
+                          {LEDGER_CATEGORY_LABELS[entry.category]} • Ref.{" "}
+                          {formatReferenceMonthLabel(entry.referenceMonth)}
+                          {entry.dogName ? ` • ${entry.dogName}` : ""}
+                          {entry.paidAt
+                            ? ` • Pago em ${formatDateBR(entry.paidAt)}`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[#3E2723]">
+                          {formatCurrencyBRL(entry.amount)}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusMeta.className}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Contratos & Aditivos */}
+          <div className="rounded-2xl border border-[#E6D9C8] bg-white p-5 shadow-xs">
+            <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-[#3E2723]">
+              <FileCheck2 className="h-4 w-4 text-[#7C4A21]" />
+              Contratos & Aditivos ({contracts.length})
+            </h3>
+            {contracts.length === 0 ? (
+              <p className="rounded-xl bg-[#FAF6F0] px-4 py-4 text-xs text-[#6D4C41]">
+                Nenhum contrato disponível no momento.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {contracts.map((c) => (
+                  <div
+                    key={c.id}
+                    className="space-y-2 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0]/60 p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-[#3E2723]">{c.title}</p>
+                        <p className="text-[11px] text-[#6D4C41]">
+                          {c.branchName} • Valor mensal:{" "}
+                          <strong>{formatCurrencyBRL(c.monthlyAmount)}</strong>
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                          c.status === "SIGNED"
+                            ? "bg-emerald-100 text-emerald-900"
+                            : "bg-amber-100 text-amber-900"
+                        }`}
+                      >
+                        {c.status === "SIGNED"
+                          ? "Assinado"
+                          : "Aguardando Assinatura"}
+                      </span>
+                    </div>
+
+                    {c.status === "SIGNED" && c.signedAt ? (
+                      <p className="text-[11px] font-medium text-emerald-800">
+                        Assinado em {formatDateBR(c.signedAt)} às{" "}
+                        {formatTimeSP(c.signedAt)} • IP:{" "}
+                        {c.signedIp || "Registrado"}
+                      </p>
+                    ) : null}
+
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {c.status === "PENDING_SIGNATURE" ? (
+                        <button
+                          type="button"
+                          onClick={() => openContractModal(c)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
+                        >
+                          <FileSignature className="h-3.5 w-3.5" />
+                          Ler e Assinar
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openContractModal(c)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
+                        >
+                          <Printer className="h-3.5 w-3.5 text-[#7C4A21]" />
+                          Imprimir / Salvar PDF
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
       {dogs.length > 0 ? (
         <section className="space-y-4">
           <div className="flex items-center gap-2">
@@ -1216,6 +1623,111 @@ export function TutorPortalClient({
           </div>
         </div>
       ) : null}
-    </div>
+      </div>
+
+      {/* ==================================================================== */}
+      {/* MODAL DE LEITURA, ASSINATURA DIGITAL COM IP & IMPRESSÃO PDF          */}
+      {/* ==================================================================== */}
+      {activeContractModal ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs print:static print:bg-white print:p-0">
+          <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#E6D9C8] bg-white shadow-2xl print:max-h-none print:border-none print:shadow-none">
+            <div className="flex items-center justify-between border-b border-[#E6D9C8] bg-[#FAF6F0] px-5 py-3.5 print:hidden">
+              <div>
+                <p className="text-[11px] font-bold uppercase text-[#7C4A21]">
+                  {tenantName} • {activeContractModal.branchName}
+                </p>
+                <h3 className="text-sm font-bold text-[#3E2723]">
+                  {activeContractModal.title}
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {activeContractModal.status === "SIGNED" ? (
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#653B19]"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    Imprimir / Salvar PDF
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setActiveContractModal(null)}
+                  className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white p-2 text-[#3E2723] hover:bg-[#FAF6F0]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-6 print:overflow-visible print:p-4">
+              <div
+                dangerouslySetInnerHTML={{
+                  __html: activeContractModal.contentHtml,
+                }}
+              />
+
+              {activeContractModal.status === "SIGNED" &&
+              activeContractModal.signedAt ? (
+                <div className="rounded-xl border-2 border-emerald-500 bg-emerald-50 p-4 text-xs text-emerald-950">
+                  <p className="flex items-center gap-1.5 font-bold">
+                    <ShieldCheck className="h-4 w-4 text-emerald-700" />
+                    SELO DE ASSINATURA ELETRÔNICA PETFLOW
+                  </p>
+                  <p className="mt-1">
+                    Assinado digitalmente por{" "}
+                    <strong>{activeContractModal.tutorName}</strong> em{" "}
+                    <strong>
+                      {formatDateBR(activeContractModal.signedAt)} às{" "}
+                      {formatTimeSP(activeContractModal.signedAt)}
+                    </strong>{" "}
+                    • IP registrado:{" "}
+                    <strong>
+                      {activeContractModal.signedIp || "Não identificado"}
+                    </strong>
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3 rounded-2xl border-2 border-[#7C4A21]/40 bg-[#FAF6F0] p-4 print:hidden">
+                  <label className="flex cursor-pointer items-start gap-2.5 text-xs font-semibold text-[#3E2723]">
+                    <input
+                      type="checkbox"
+                      checked={contractAccepted}
+                      onChange={(e) => setContractAccepted(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#7C4A21]"
+                    />
+                    <span>
+                      Li e concordo com os termos deste contrato/aditivo
+                    </span>
+                  </label>
+
+                  {signError ? (
+                    <p className="text-xs font-semibold text-red-700">
+                      {signError}
+                    </p>
+                  ) : null}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={!contractAccepted || signingContract}
+                      onClick={handleSignContract}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#7C4A21] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#653B19] disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <FileSignature className="h-4 w-4" />
+                      {signingContract
+                        ? "Registrando Assinatura..."
+                        : "Assinar Digitalmente"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }

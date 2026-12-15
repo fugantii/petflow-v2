@@ -224,3 +224,139 @@ export async function sendPasswordResetEmail(params: {
     };
   }
 }
+
+export async function sendAdaptationApprovedEmail(params: {
+  to: string;
+  recipientName: string;
+  tenantName: string;
+  dogName: string;
+  tenantSlug: string;
+}): Promise<SendMailResult> {
+  const setup = createGmailTransporter();
+  if (!setup) {
+    return {
+      sent: false,
+      error: "Credenciais GMAIL_USER / GMAIL_APP_PASSWORD não configuradas.",
+    };
+  }
+
+  const portalUrl = `${getAppBaseUrl()}/login/${params.tenantSlug}`;
+  const safeName = escapeHtml(params.recipientName);
+  const safeDog = escapeHtml(params.dogName);
+  const safeUrl = escapeHtml(portalUrl);
+
+  const html = buildEmailLayout({
+    tenantName: params.tenantName,
+    title: `Adaptação de ${params.dogName} aprovada!`,
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3E2723;">
+        Olá, <strong>${safeName}</strong>! O relatório comportamental de adaptação de <strong>${safeDog}</strong> foi aprovado pela nossa equipe em <strong>${escapeHtml(params.tenantName)}</strong>.
+      </p>
+      <p style="margin:0 0 20px 0;font-size:13px;line-height:1.5;color:#6D4C41;">
+        Acesse o Portal do Tutor para conferir o parecer completo da adaptação e acompanhar os próximos passos da matrícula.
+      </p>
+      <p style="margin:0 0 16px 0;">
+        <a href="${safeUrl}" style="display:inline-block;background-color:#7C4A21;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px;">
+          Acessar Portal do Tutor
+        </a>
+      </p>
+    `,
+  });
+
+  const text = [
+    `Olá, ${params.recipientName}!`,
+    `A adaptação de ${params.dogName} em ${params.tenantName} foi aprovada e o relatório já está disponível no Portal do Tutor.`,
+    `Acesse: ${portalUrl}`,
+  ].join("\n");
+
+  try {
+    await setup.transporter.sendMail({
+      from: setup.from,
+      to: params.to,
+      subject: `Relatório de Adaptação Liberado (${params.dogName}) — ${params.tenantName}`,
+      text,
+      html,
+    });
+    return { sent: true };
+  } catch (err) {
+    console.error("Erro ao enviar e-mail de adaptação aprovada:", err);
+    return {
+      sent: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Falha ao conectar no serviço SMTP do Gmail.",
+    };
+  }
+}
+
+export async function sendPendingContractEmail(params: {
+  to: string;
+  recipientName: string;
+  tenantName: string;
+  tenantSlug: string;
+  contractTitle: string;
+  isAddendum: boolean;
+  monthlyAmountLabel: string;
+}): Promise<SendMailResult> {
+  const setup = createGmailTransporter();
+  if (!setup) {
+    return {
+      sent: false,
+      error: "Credenciais GMAIL_USER / GMAIL_APP_PASSWORD não configuradas.",
+    };
+  }
+
+  const portalUrl = `${getAppBaseUrl()}/login/${params.tenantSlug}`;
+  const safeName = escapeHtml(params.recipientName);
+  const safeTitle = escapeHtml(params.contractTitle);
+  const safeAmount = escapeHtml(params.monthlyAmountLabel);
+  const safeUrl = escapeHtml(portalUrl);
+  const docLabel = params.isAddendum ? "Aditivo Contratual" : "Contrato";
+
+  const html = buildEmailLayout({
+    tenantName: params.tenantName,
+    title: `${docLabel} aguardando sua assinatura digital`,
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3E2723;">
+        Olá, <strong>${safeName}</strong>! Um novo documento foi disponibilizado pela unidade <strong>${escapeHtml(params.tenantName)}</strong> para a sua leitura e assinatura digital no Portal do Tutor.
+      </p>
+      <div style="margin:16px 0;padding:14px;background-color:#FAF6F0;border:1px solid #E6D9C8;border-radius:12px;font-size:13px;line-height:1.7;">
+        <div><strong>Documento:</strong> ${safeTitle}</div>
+        <div><strong>Valor mensal consolidado:</strong> ${safeAmount}</div>
+      </div>
+      <p style="margin:0 0 18px 0;">
+        <a href="${safeUrl}" style="display:inline-block;background-color:#7C4A21;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px;">
+          Ler e Assinar no Portal do Tutor
+        </a>
+      </p>
+    `,
+  });
+
+  const text = [
+    `Olá, ${params.recipientName}!`,
+    `Há um ${docLabel} aguardando sua assinatura digital em ${params.tenantName}:`,
+    `${params.contractTitle} (${params.monthlyAmountLabel})`,
+    `Acesse o Portal do Tutor: ${portalUrl}`,
+  ].join("\n");
+
+  try {
+    await setup.transporter.sendMail({
+      from: setup.from,
+      to: params.to,
+      subject: `${docLabel} para Assinatura Digital — ${params.tenantName}`,
+      text,
+      html,
+    });
+    return { sent: true };
+  } catch (err) {
+    console.error("Erro ao enviar e-mail de contrato pendente:", err);
+    return {
+      sent: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Falha ao conectar no serviço SMTP do Gmail.",
+    };
+  }
+}

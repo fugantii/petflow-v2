@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
 import { getStaffCheckinSheet } from "@/lib/checkin-sheet";
+import { isManagementRole } from "@/lib/constants";
+import { evaluateCheckoutLateFee } from "@/lib/late-fee";
 
 export const dynamic = "force-dynamic";
 
@@ -34,5 +36,27 @@ export async function GET(
     );
   }
 
-  return NextResponse.json(sheet, { status: 200 });
+  const lateFeePreview =
+    sheet.attendance.status === "PRESENT"
+      ? await evaluateCheckoutLateFee({
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          dogId: sheet.dog.id,
+        })
+      : null;
+
+  const canWaiveLateFee = isManagementRole(
+    ctx.role,
+    ctx.jobRoles,
+    ctx.isSuperAdmin
+  );
+
+  return NextResponse.json(
+    {
+      ...sheet,
+      lateFeePreview,
+      canWaiveLateFee,
+    },
+    { status: 200 }
+  );
 }

@@ -56,6 +56,23 @@ const saveBranchSchema = z.object({
   lateFeePerBlock: z.coerce
     .number()
     .min(0, "Taxa de atraso não pode ser negativa."),
+  lateFeeBlockMinutes: z.coerce
+    .number()
+    .int()
+    .min(1, "Bloco de atraso deve ser de pelo menos 1 minuto.")
+    .optional(),
+  price1xWeek: z.coerce.number().min(0, "Valor inválido.").optional(),
+  price2xWeek: z.coerce.number().min(0, "Valor inválido.").optional(),
+  price3xWeek: z.coerce.number().min(0, "Valor inválido.").optional(),
+  price4xWeek: z.coerce.number().min(0, "Valor inválido.").optional(),
+  price5xWeek: z.coerce.number().min(0, "Valor inválido.").optional(),
+  extraDayPrice: z.coerce.number().min(0, "Valor inválido.").optional(),
+  defaultHotelDailyRate: z.coerce.number().min(0, "Valor inválido.").optional(),
+  siblingDiscountPercent: z.coerce
+    .number()
+    .min(0, "Desconto mínimo é 0%.")
+    .max(100, "Desconto máximo é 100%.")
+    .optional(),
   maxDaycareCapacity: z.coerce
     .number()
     .int()
@@ -378,6 +395,33 @@ export async function saveBranchAction(
       ...(data.longitude !== undefined ? { longitude: data.longitude } : {}),
       closingTime: data.closingTime,
       lateFeePerBlock: data.lateFeePerBlock,
+      ...(data.lateFeeBlockMinutes !== undefined
+        ? { lateFeeBlockMinutes: data.lateFeeBlockMinutes }
+        : {}),
+      ...(data.price1xWeek !== undefined
+        ? { price1xWeek: data.price1xWeek }
+        : {}),
+      ...(data.price2xWeek !== undefined
+        ? { price2xWeek: data.price2xWeek }
+        : {}),
+      ...(data.price3xWeek !== undefined
+        ? { price3xWeek: data.price3xWeek }
+        : {}),
+      ...(data.price4xWeek !== undefined
+        ? { price4xWeek: data.price4xWeek }
+        : {}),
+      ...(data.price5xWeek !== undefined
+        ? { price5xWeek: data.price5xWeek }
+        : {}),
+      ...(data.extraDayPrice !== undefined
+        ? { extraDayPrice: data.extraDayPrice }
+        : {}),
+      ...(data.defaultHotelDailyRate !== undefined
+        ? { defaultHotelDailyRate: data.defaultHotelDailyRate }
+        : {}),
+      ...(data.siblingDiscountPercent !== undefined
+        ? { siblingDiscountPercent: data.siblingDiscountPercent }
+        : {}),
       maxDaycareCapacity: data.maxDaycareCapacity,
       maxHotelCapacity: data.maxHotelCapacity,
       breakfastTime: data.breakfastTime,
@@ -390,6 +434,69 @@ export async function saveBranchAction(
 
   revalidatePath("/dashboard/equipe");
   revalidatePath("/dashboard/configuracoes");
+  revalidatePath("/dashboard/contratos");
+  revalidatePath("/dashboard/financeiro");
   revalidatePath("/dashboard", "layout");
   return { ok: true, message: "Parâmetros da filial atualizados com sucesso." };
+}
+
+const saveBranchPricingSchema = z.object({
+  price1xWeek: z.coerce.number().min(0, "Valor 1x/semana inválido."),
+  price2xWeek: z.coerce.number().min(0, "Valor 2x/semana inválido."),
+  price3xWeek: z.coerce.number().min(0, "Valor 3x/semana inválido."),
+  price4xWeek: z.coerce.number().min(0, "Valor 4x/semana inválido."),
+  price5xWeek: z.coerce.number().min(0, "Valor 5x/semana inválido."),
+  extraDayPrice: z.coerce.number().min(0, "Valor de dia extra inválido."),
+  defaultHotelDailyRate: z.coerce.number().min(0, "Diária de hotel inválida."),
+  siblingDiscountPercent: z.coerce
+    .number()
+    .min(0, "Desconto mínimo é 0%.")
+    .max(100, "Desconto máximo é 100%."),
+  lateFeePerBlock: z.coerce.number().min(0, "Taxa de atraso inválida."),
+  lateFeeBlockMinutes: z.coerce
+    .number()
+    .int()
+    .min(1, "Bloco de atraso deve ser de pelo menos 1 minuto."),
+});
+
+export async function saveBranchPricingAction(
+  payload: z.input<typeof saveBranchPricingSchema>
+): Promise<TeamActionResult> {
+  const ctx = await requireScopedAuthContext();
+  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+    return {
+      ok: false,
+      message: "Sem permissão para atualizar a tabela de preços.",
+    };
+  }
+
+  const parsed = saveBranchPricingSchema.safeParse(payload);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+    };
+  }
+
+  const existing = await prisma.branch.findFirst({
+    where: { id: ctx.branchId, tenantId: ctx.tenantId },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    return { ok: false, message: "Filial ativa não encontrada." };
+  }
+
+  await prisma.branch.update({
+    where: { id: existing.id },
+    data: parsed.data,
+  });
+
+  revalidatePath("/dashboard/configuracoes");
+  revalidatePath("/dashboard/contratos");
+  revalidatePath("/dashboard/financeiro");
+  return {
+    ok: true,
+    message: "Tabela de preços da unidade atualizada com sucesso.",
+  };
 }

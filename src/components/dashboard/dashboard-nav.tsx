@@ -5,18 +5,23 @@ import { usePathname } from "next/navigation";
 import {
   Bath,
   BookOpenText,
+  Briefcase,
   CalendarCheck,
   ClipboardCheck,
   Dog,
+  FileSignature,
+  FileText,
   Inbox,
   LayoutDashboard,
   LogIn,
   Pill,
   Settings,
+  ShoppingBag,
   Tv,
   Users,
   UserSquare2,
   Utensils,
+  Wallet,
 } from "lucide-react";
 
 export interface DashboardNavItem {
@@ -36,6 +41,11 @@ export interface DashboardNavItem {
     | "tv"
     | "tutors"
     | "dogs"
+    | "contracts"
+    | "finance"
+    | "store"
+    | "hr"
+    | "payslips"
     | "team"
     | "settings";
 }
@@ -58,6 +68,11 @@ const ICONS = {
   tv: Tv,
   tutors: UserSquare2,
   dogs: Dog,
+  contracts: FileSignature,
+  finance: Wallet,
+  store: ShoppingBag,
+  hr: Briefcase,
+  payslips: FileText,
   team: Users,
   settings: Settings,
 };

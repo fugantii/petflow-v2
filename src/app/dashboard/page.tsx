@@ -1,7 +1,37 @@
-import { Building2, CalendarCheck, Dog, Hotel, Users } from "lucide-react";
+import Link from "next/link";
+import {
+  Building2,
+  CalendarCheck,
+  Dog,
+  FileSignature,
+  Hotel,
+  Syringe,
+  Wallet,
+} from "lucide-react";
 import { requireAuthContext } from "@/lib/auth-context";
+import { isManagementRole } from "@/lib/constants";
 import { getSaoPauloTodayDateString } from "@/lib/date";
+import {
+  formatCurrencyBRL,
+  formatReferenceMonthLabel,
+  getSaoPauloCurrentMonthString,
+} from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
+
+function getMonthDateBoundsSP(referenceMonth: string) {
+  const [yStr, mStr] = referenceMonth.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    start: new Date(`${referenceMonth}-01T00:00:00.000-03:00`),
+    end: new Date(
+      `${referenceMonth}-${String(lastDay).padStart(2, "0")}T23:59:59.999-03:00`
+    ),
+  };
+}
 
 export default async function DashboardPage() {
   const ctx = await requireAuthContext();
@@ -19,27 +49,36 @@ export default async function DashboardPage() {
     );
   }
 
-  const today = getSaoPauloTodayDateString();
+  const now = new Date();
+  const today = getSaoPauloTodayDateString(now);
+  const currentMonth = getSaoPauloCurrentMonthString(now);
+  const { start, end } = getMonthDateBoundsSP(currentMonth);
+  const expiringThreshold = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const canManage = isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
 
-  const [dogsCount, tutorsCount, attendanceCount, hotelCount] = await Promise.all([
+  const [
+    presentCount,
+    dogsCount,
+    hotelCount,
+    pendingContractsCount,
+    pendingAdaptationsCount,
+    vaccineAlertsCount,
+    paidLedgersAgg,
+    paidExpensesAgg,
+    paidPayrollAgg,
+  ] = await Promise.all([
+    prisma.attendance.count({
+      where: {
+        tenantId: ctx.tenantId,
+        branchId: ctx.branchId,
+        status: "PRESENT",
+      },
+    }),
     prisma.dog.count({
       where: {
         tenantId: ctx.tenantId,
         branchId: ctx.branchId,
         isActive: true,
-      },
-    }),
-    prisma.tutor.count({
-      where: {
-        tenantId: ctx.tenantId,
-        branchId: ctx.branchId,
-      },
-    }),
-    prisma.attendance.count({
-      where: {
-        tenantId: ctx.tenantId,
-        branchId: ctx.branchId,
-        date: today,
       },
     }),
     prisma.hotelReservation.count({
@@ -49,28 +88,112 @@ export default async function DashboardPage() {
         status: { in: ["PENDING", "CONFIRMED", "CHECKED_IN"] },
       },
     }),
+    prisma.contract.count({
+      where: {
+        tenantId: ctx.tenantId,
+        branchId: ctx.branchId,
+        status: "PENDING_SIGNATURE",
+      },
+    }),
+    prisma.attendance.count({
+      where: {
+        tenantId: ctx.tenantId,
+        branchId: ctx.branchId,
+        modality: "ADAPTATION",
+        adaptationReport: { not: null },
+        adaptationApprovedAt: null,
+      },
+    }),
+    prisma.vaccineRecord.count({
+      where: {
+        tenantId: ctx.tenantId,
+        dog: {
+          branchId: ctx.branchId,
+          isActive: true,
+        },
+        expiresAt: { lte: expiringThreshold },
+      },
+    }),
+    canManage
+      ? prisma.ledgerEntry.aggregate({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            referenceMonth: currentMonth,
+            status: "PAID",
+          },
+          _sum: { amount: true },
+        })
+      : Promise.resolve({ _sum: { amount: null } }),
+    canManage
+      ? prisma.expenseEntry.aggregate({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PAID",
+            expenseDate: { gte: start, lte: end },
+          },
+          _sum: { amount: true },
+        })
+      : Promise.resolve({ _sum: { amount: null } }),
+    canManage
+      ? prisma.staffPayrollRecord.aggregate({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            referenceMonth: currentMonth,
+            status: "PAID",
+          },
+          _sum: { netAmount: true },
+        })
+      : Promise.resolve({ _sum: { netAmount: null } }),
   ]);
+
+  const monthRevenue = Number(paidLedgersAgg._sum.amount ?? 0);
+  const monthOutflows =
+    Number(paidExpensesAgg._sum.amount ?? 0) +
+    Number(paidPayrollAgg._sum.netAmount ?? 0);
+  const monthNetBalance = monthRevenue - monthOutflows;
 
   const cards = [
     {
-      label: "Cães ativos na filial",
-      value: dogsCount,
-      icon: Dog,
-    },
-    {
-      label: "Tutores cadastrados",
-      value: tutorsCount,
-      icon: Users,
-    },
-    {
-      label: "Presenças registradas hoje",
-      value: attendanceCount,
+      label: "Cães presentes hoje",
+      value: String(presentCount),
+      sublabel: `${dogsCount} cães ativos na filial • ${today.split("-").reverse().join("/")}`,
+      href: "/dashboard/presenca",
       icon: CalendarCheck,
     },
     {
-      label: "Reservas de hotel ativas",
-      value: hotelCount,
-      icon: Hotel,
+      label: "Contratos pendentes de assinatura",
+      value: String(pendingContractsCount),
+      sublabel:
+        pendingAdaptationsCount > 0
+          ? `${pendingAdaptationsCount} adaptação(ões) aguardando aprovação`
+          : "Documentos aguardando aceite no Portal",
+      href: canManage ? "/dashboard/contratos" : "/dashboard/presenca",
+      icon: FileSignature,
+    },
+    canManage
+      ? {
+          label: `Faturamento / Saldo (${formatReferenceMonthLabel(currentMonth)})`,
+          value: formatCurrencyBRL(monthRevenue),
+          sublabel: `Saldo líquido: ${formatCurrencyBRL(monthNetBalance)}`,
+          href: "/dashboard/financeiro",
+          icon: Wallet,
+        }
+      : {
+          label: "Reservas de hotel ativas",
+          value: String(hotelCount),
+          sublabel: "Acompanhamento de estadias",
+          href: "/dashboard/presenca",
+          icon: Hotel,
+        },
+    {
+      label: "Alertas de vacinas (30 dias)",
+      value: String(vaccineAlertsCount),
+      sublabel: "Vencidas ou vencendo nos próximos 30 dias",
+      href: "/dashboard/caes",
+      icon: Syringe,
     },
   ];
 
@@ -90,31 +213,39 @@ export default async function DashboardPage() {
             </p>
           </div>
         </div>
-        <span className="rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-medium text-[#7C4A21]">
-          Fechamento às {ctx.activeBranch?.closingTime}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-medium text-[#7C4A21]">
+            Fechamento às {ctx.activeBranch?.closingTime}
+          </span>
+          <span className="rounded-full border border-[#E6D9C8] bg-white px-3 py-1 text-xs font-medium text-[#6D4C41]">
+            <Dog className="mr-1 inline h-3.5 w-3.5 text-[#7C4A21]" />
+            {hotelCount} reserva(s) de hotel ativa(s)
+          </span>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => {
           const Icon = card.icon;
           return (
-            <div
+            <Link
               key={card.label}
-              className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-5 shadow-xs"
+              href={card.href}
+              className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-5 shadow-xs transition hover:border-[#7C4A21]/50"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium text-[#6D4C41]">
                   {card.label}
                 </span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FAF6F0] text-[#7C4A21]">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FAF6F0] text-[#7C4A21]">
                   <Icon className="h-4 w-4" />
                 </div>
               </div>
-              <p className="mt-3 text-3xl font-semibold text-[#3E2723]">
+              <p className="mt-3 text-2xl font-semibold text-[#3E2723] sm:text-3xl">
                 {card.value}
               </p>
-            </div>
+              <p className="mt-1.5 text-xs text-[#6D4C41]">{card.sublabel}</p>
+            </Link>
           );
         })}
       </div>

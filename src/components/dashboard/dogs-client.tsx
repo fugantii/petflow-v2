@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Dog as DogIcon,
   Edit3,
+  FilePlus2,
   Plus,
   Search,
   ShieldAlert,
@@ -17,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { DogSize } from "@prisma/client";
+import { generateContractAction } from "@/app/actions/contract-actions";
 import {
   addVaccineRecordAction,
   deleteVaccineRecordAction,
@@ -58,6 +60,7 @@ export interface DogListItem {
   hasDinner: boolean;
   fixedWeekdays: number[];
   isActive: boolean;
+  hasSignedContract?: boolean;
   tutors: { id: string; name: string; isPrimary: boolean }[];
   vaccines: DogVaccineItem[];
 }
@@ -66,12 +69,14 @@ interface DogsClientProps {
   dogs: DogListItem[];
   tutorOptions: DogTutorOption[];
   canVerifyVet: boolean;
+  canManageContracts?: boolean;
 }
 
 export function DogsClient({
   dogs,
   tutorOptions,
   canVerifyVet,
+  canManageContracts = false,
 }: DogsClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -79,6 +84,11 @@ export function DogsClient({
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
+  } | null>(null);
+  const [addendumOffer, setAddendumOffer] = useState<{
+    tutorId: string;
+    tutorName: string;
+    dogName: string;
   } | null>(null);
 
   // Modal Cão
@@ -179,6 +189,22 @@ export function DogsClient({
       setFeedback({ type: res.ok ? "success" : "error", text: res.message });
       if (res.ok) {
         setDogModalOpen(false);
+        setAddendumOffer(res.addendumOffer ?? null);
+        router.refresh();
+      }
+    });
+  }
+
+  function handleGenerateAddendum(tutorId: string) {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await generateContractAction({
+        tutorId,
+        type: "ADDENDUM",
+      });
+      setFeedback({ type: res.ok ? "success" : "error", text: res.message });
+      if (res.ok) {
+        setAddendumOffer(null);
         router.refresh();
       }
     });
@@ -290,6 +316,37 @@ export function DogsClient({
         </div>
       ) : null}
 
+      {addendumOffer ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#7C4A21] bg-[#FFFDF9] p-4 shadow-xs">
+          <div>
+            <p className="text-sm font-bold text-[#3E2723]">
+              Frequência de {addendumOffer.dogName} alterada!
+            </p>
+            <p className="text-xs text-[#6D4C41]">
+              {addendumOffer.tutorName} já possui um contrato assinado nesta filial. Deseja gerar o aditivo com os novos dias fixos e valor atualizado?
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => handleGenerateAddendum(addendumOffer.tutorId)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white hover:bg-[#653B19] disabled:opacity-50"
+            >
+              <FilePlus2 className="h-4 w-4" />
+              Gerar Aditivo Contratual
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddendumOffer(null)}
+              className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs font-medium text-[#6D4C41]"
+            >
+              Agora não
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="relative">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8D6E63]" />
         <input
@@ -366,7 +423,20 @@ export function DogsClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {canManageContracts &&
+                    dog.hasSignedContract &&
+                    dog.tutors[0] ? (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => handleGenerateAddendum(dog.tutors[0].id)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#7C4A21]/40 bg-[#FFFDF9] px-2.5 py-1.5 text-xs font-semibold text-[#7C4A21] hover:bg-[#FAF6F0] disabled:opacity-50"
+                      >
+                        <FilePlus2 className="h-3.5 w-3.5" />
+                        Aditivo
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => openVaccineModal(dog)}

@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 export default async function CaesPage() {
   const ctx = await requireScopedAuthContext();
 
-  const [rawDogs, rawTutors] = await Promise.all([
+  const [rawDogs, rawTutors, signedContracts] = await Promise.all([
     prisma.dog.findMany({
       where: {
         tenantId: ctx.tenantId,
@@ -43,7 +43,18 @@ export default async function CaesPage() {
         isStaffOrPartnerBenefit: true,
       },
     }),
+    prisma.contract.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        branchId: ctx.branchId,
+        status: "SIGNED",
+      },
+      select: { tutorId: true },
+      distinct: ["tutorId"],
+    }),
   ]);
+
+  const signedTutorSet = new Set(signedContracts.map((c) => c.tutorId));
 
   const dogs: DogListItem[] = rawDogs.map((d) => ({
     id: d.id,
@@ -58,6 +69,9 @@ export default async function CaesPage() {
     hasDinner: d.hasDinner,
     fixedWeekdays: d.fixedWeekdays,
     isActive: d.isActive,
+    hasSignedContract: d.tutorLinks.some((tl) =>
+      signedTutorSet.has(tl.tutor.id)
+    ),
     tutors: d.tutorLinks.map((tl) => ({
       id: tl.tutor.id,
       name: tl.tutor.name,
@@ -74,15 +88,19 @@ export default async function CaesPage() {
   }));
 
   const tutorOptions: DogTutorOption[] = rawTutors;
-  const canVerifyVet =
-    ctx.jobRoles.includes("VET") ||
-    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+  const canManageContracts = isManagementRole(
+    ctx.role,
+    ctx.jobRoles,
+    ctx.isSuperAdmin
+  );
+  const canVerifyVet = ctx.jobRoles.includes("VET") || canManageContracts;
 
   return (
     <DogsClient
       dogs={dogs}
       tutorOptions={tutorOptions}
       canVerifyVet={canVerifyVet}
+      canManageContracts={canManageContracts}
     />
   );
 }

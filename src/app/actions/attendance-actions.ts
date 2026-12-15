@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { AttendanceModality, MedicationFormType } from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
+import { isManagementRole } from "@/lib/constants";
 import {
   buildSaoPauloDateTime,
   enumerateDateRange,
@@ -13,6 +14,8 @@ import {
   normalizeTimeHHMM,
   toSaoPauloDateString,
 } from "@/lib/date";
+import { evaluateCheckoutLateFee } from "@/lib/late-fee";
+import { formatCurrencyBRL, getSaoPauloCurrentMonthString } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 
 export interface AttendanceActionResult {
@@ -635,6 +638,7 @@ const performCheckoutSchema = z.object({
     error: "Marque o De Acordo para confirmar o check-out.",
   }),
   adaptationReport: z.string().trim().max(3000).optional(),
+  waiveLateFee: z.boolean().optional(),
 });
 
 export async function performCheckoutAction(
@@ -690,6 +694,19 @@ export async function performCheckoutAction(
   }
 
   const now = new Date();
+  const canWaive =
+    Boolean(parsed.data.waiveLateFee) &&
+    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+  const lateEval = await evaluateCheckoutLateFee({
+    tenantId,
+    branchId,
+    dogId: attendance.dogId,
+    now,
+  });
+  const shouldChargeLateFee =
+    !canWaive &&
+    lateEval.finalAmount > 0 &&
+    Boolean(lateEval.primaryTutorId);
 
   await prisma.$transaction(async (tx) => {
     await tx.attendance.update({
@@ -706,6 +723,22 @@ export async function performCheckoutAction(
             : attendance.adaptationReport,
       },
     });
+
+    if (shouldChargeLateFee && lateEval.primaryTutorId) {
+      await tx.ledgerEntry.create({
+        data: {
+          tenantId,
+          branchId,
+          tutorId: lateEval.primaryTutorId,
+          dogId: attendance.dogId,
+          category: "LATE_FEE",
+          description: `Taxa de atraso pós-fechamento (${attendance.dog.name} — ${lateEval.lateMinutes} min após ${lateEval.closingTime})`,
+          amount: lateEval.finalAmount,
+          referenceMonth: getSaoPauloCurrentMonthString(now),
+          status: "OPEN",
+        },
+      });
+    }
 
     if (attendance.modality === "HOTEL") {
       await tx.hotelReservation.updateMany({
@@ -753,12 +786,21 @@ export async function performCheckoutAction(
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/presenca");
   revalidatePath("/dashboard/checkout");
+  revalidatePath("/dashboard/financeiro");
   revalidatePath("/dashboard/tv");
   revalidatePath("/tutor");
 
+  const lateFeeMsg = shouldChargeLateFee
+    ? ` Taxa de atraso de ${formatCurrencyBRL(lateEval.finalAmount)} lançada em aberto.`
+    : lateEval.waivedByGateArrival
+      ? " Taxa de atraso abonada (chegada na portaria no horário)."
+      : canWaive && lateEval.finalAmount > 0
+        ? " Taxa de atraso abonada pelo gestor."
+        : "";
+
   return {
     ok: true,
-    message: `Check-out de ${attendance.dog.name} concluído e conferido por ${ctx.name}.`,
+    message: `Check-out de ${attendance.dog.name} concluído e conferido por ${ctx.name}.${lateFeeMsg}`,
     attendanceId: attendance.id,
   };
 }

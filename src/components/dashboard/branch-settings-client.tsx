@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
+  BadgeDollarSign,
   BellRing,
   Building2,
   Clock,
@@ -43,6 +44,33 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
   const [closingTime, setClosingTime] = useState(branch.closingTime);
   const [lateFeePerBlock, setLateFeePerBlock] = useState(
     String(branch.lateFeePerBlock)
+  );
+  const [lateFeeBlockMinutes, setLateFeeBlockMinutes] = useState(
+    String(branch.lateFeeBlockMinutes ?? 30)
+  );
+  const [price1xWeek, setPrice1xWeek] = useState(
+    String(branch.price1xWeek ?? 350)
+  );
+  const [price2xWeek, setPrice2xWeek] = useState(
+    String(branch.price2xWeek ?? 620)
+  );
+  const [price3xWeek, setPrice3xWeek] = useState(
+    String(branch.price3xWeek ?? 850)
+  );
+  const [price4xWeek, setPrice4xWeek] = useState(
+    String(branch.price4xWeek ?? 1050)
+  );
+  const [price5xWeek, setPrice5xWeek] = useState(
+    String(branch.price5xWeek ?? 1200)
+  );
+  const [extraDayPrice, setExtraDayPrice] = useState(
+    String(branch.extraDayPrice ?? 110)
+  );
+  const [defaultHotelDailyRate, setDefaultHotelDailyRate] = useState(
+    String(branch.defaultHotelDailyRate ?? 140)
+  );
+  const [siblingDiscountPercent, setSiblingDiscountPercent] = useState(
+    String(branch.siblingDiscountPercent ?? 10)
   );
   const [maxDaycareCapacity, setMaxDaycareCapacity] = useState(
     String(branch.maxDaycareCapacity)
@@ -107,6 +135,15 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
         longitude: longitude.trim() === "" ? null : Number(longitude),
         closingTime,
         lateFeePerBlock: Number(lateFeePerBlock),
+        lateFeeBlockMinutes: Number(lateFeeBlockMinutes),
+        price1xWeek: Number(price1xWeek),
+        price2xWeek: Number(price2xWeek),
+        price3xWeek: Number(price3xWeek),
+        price4xWeek: Number(price4xWeek),
+        price5xWeek: Number(price5xWeek),
+        extraDayPrice: Number(extraDayPrice),
+        defaultHotelDailyRate: Number(defaultHotelDailyRate),
+        siblingDiscountPercent: Number(siblingDiscountPercent),
         maxDaycareCapacity: Number(maxDaycareCapacity),
         maxHotelCapacity: Number(maxHotelCapacity),
         breakfastTime,
@@ -218,7 +255,7 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
             <Clock className="h-4 w-4" />
             Fechamento & Taxa de Atraso
           </h3>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
                 Horário de Fechamento *
@@ -233,6 +270,19 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Bloco de Atraso (minutos) *
+              </label>
+              <input
+                type="number"
+                min="1"
+                required
+                value={lateFeeBlockMinutes}
+                onChange={(e) => setLateFeeBlockMinutes(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
                 Taxa de Atraso por Bloco (R$) *
               </label>
               <input
@@ -242,6 +292,131 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
                 required
                 value={lateFeePerBlock}
                 onChange={(e) => setLateFeePerBlock(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-xs">
+          <h3 className="mb-4 flex items-center gap-2 text-base font-semibold text-[#7C4A21]">
+            <BadgeDollarSign className="h-4 w-4" />
+            Tabela de Preços da Unidade (Creche, Hotel & Desconto Irmãos)
+          </h3>
+          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                1x / semana (R$) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={price1xWeek}
+                onChange={(e) => setPrice1xWeek(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                2x / semana (R$) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={price2xWeek}
+                onChange={(e) => setPrice2xWeek(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                3x / semana (R$) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={price3xWeek}
+                onChange={(e) => setPrice3xWeek(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                4x / semana (R$) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={price4xWeek}
+                onChange={(e) => setPrice4xWeek(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                5x / semana (R$) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={price5xWeek}
+                onChange={(e) => setPrice5xWeek(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Dia Extra (R$) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={extraDayPrice}
+                onChange={(e) => setExtraDayPrice(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Diária Padrão Hotel (R$) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={defaultHotelDailyRate}
+                onChange={(e) => setDefaultHotelDailyRate(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Desconto 2º+ Cão / Irmãos (%) *
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                max="100"
+                required
+                value={siblingDiscountPercent}
+                onChange={(e) => setSiblingDiscountPercent(e.target.value)}
                 className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
               />
             </div>

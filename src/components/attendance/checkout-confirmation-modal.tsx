@@ -25,6 +25,13 @@ import {
   MEDICATION_FORM_LABELS,
 } from "@/lib/constants";
 import { formatTimeSP } from "@/lib/date";
+import type { LateFeeEvaluation } from "@/lib/late-fee";
+import { formatCurrencyBRL } from "@/lib/pricing";
+
+interface CheckoutSheetResponse extends CheckinSheetData {
+  lateFeePreview?: LateFeeEvaluation | null;
+  canWaiveLateFee?: boolean;
+}
 
 interface CheckoutConfirmationModalProps {
   attendanceId: string | null;
@@ -37,7 +44,7 @@ export function CheckoutConfirmationModal({
   onClose,
   onCompleted,
 }: CheckoutConfirmationModalProps) {
-  const [data, setData] = useState<CheckinSheetData | null>(null);
+  const [data, setData] = useState<CheckoutSheetResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -46,6 +53,7 @@ export function CheckoutConfirmationModal({
     Record<string, boolean>
   >({});
   const [agreeConfirmed, setAgreeConfirmed] = useState(false);
+  const [waiveLateFee, setWaiveLateFee] = useState(false);
   const [adaptationReport, setAdaptationReport] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -56,6 +64,7 @@ export function CheckoutConfirmationModal({
       setSubmitError(null);
       setCheckedBelongings({});
       setAgreeConfirmed(false);
+      setWaiveLateFee(false);
       setAdaptationReport("");
       return;
     }
@@ -65,6 +74,7 @@ export function CheckoutConfirmationModal({
     setLoadError(null);
     setSubmitError(null);
     setAgreeConfirmed(false);
+    setWaiveLateFee(false);
     setAdaptationReport("");
 
     fetch(`/api/attendance/${attendanceId}/checkin-sheet`, {
@@ -77,7 +87,7 @@ export function CheckoutConfirmationModal({
             body?.error || "Não foi possível carregar dados para check-out."
           );
         }
-        return body as CheckinSheetData;
+        return body as CheckoutSheetResponse;
       })
       .then((sheet) => {
         if (!cancelled) {
@@ -134,6 +144,7 @@ export function CheckoutConfirmationModal({
         attendanceId,
         agreeConfirmed: true,
         adaptationReport: isAdaptation ? adaptationReport : undefined,
+        waiveLateFee,
       });
 
       if (!res.ok) {
@@ -400,6 +411,61 @@ export function CheckoutConfirmationModal({
                     Obrigatório para concluir saída de cães em Adaptação.
                   </p>
                 </div>
+              ) : null}
+
+              {/* Regra Justa de Taxa de Atraso Pós-Fechamento */}
+              {data.lateFeePreview?.isAfterClosing ? (
+                data.lateFeePreview.waivedByGateArrival ? (
+                  <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-950">
+                    <p className="font-bold">
+                      Regra Justa de Portaria — Taxa de Atraso Abonada
+                    </p>
+                    <p className="mt-1">
+                      {data.lateFeePreview.summaryMessage}
+                    </p>
+                  </div>
+                ) : data.lateFeePreview.exemptByBenefit ? (
+                  <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFF8E6] p-4 text-xs text-[#8A5A00]">
+                    <p className="font-bold">
+                      Saída após fechamento ({data.lateFeePreview.closingTime}) — Tutor Isento
+                    </p>
+                    <p className="mt-1">
+                      {data.lateFeePreview.summaryMessage}
+                    </p>
+                  </div>
+                ) : data.lateFeePreview.finalAmount > 0 ? (
+                  <div className="space-y-2.5 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-xs text-amber-950">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-bold">
+                        Saída Após Horário de Fechamento ({data.lateFeePreview.closingTime})
+                      </p>
+                      <span className="rounded-full bg-amber-700 px-2.5 py-0.5 font-bold text-white">
+                        {waiveLateFee
+                          ? "Abonada pelo Admin"
+                          : `Taxa: ${formatCurrencyBRL(data.lateFeePreview.finalAmount)}`}
+                      </span>
+                    </div>
+                    <p>
+                      {data.lateFeePreview.summaryMessage} Valor apurado de{" "}
+                      <strong>
+                        {formatCurrencyBRL(data.lateFeePreview.finalAmount)}
+                      </strong>{" "}
+                      será lançado em aberto na conta do tutor (sem registro de chegada na portaria antes das{" "}
+                      {data.lateFeePreview.closingTime}).
+                    </p>
+                    {data.canWaiveLateFee ? (
+                      <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300 bg-white px-3 py-2 font-semibold text-[#3E2723]">
+                        <input
+                          type="checkbox"
+                          checked={waiveLateFee}
+                          onChange={(e) => setWaiveLateFee(e.target.checked)}
+                          className="h-4 w-4 accent-[#7C4A21]"
+                        />
+                        Abonar / não cobrar taxa de atraso neste caso
+                      </label>
+                    ) : null}
+                  </div>
+                ) : null
               ) : null}
 
               {/* Checkbox De Acordo Obrigatório */}

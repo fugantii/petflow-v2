@@ -6,16 +6,20 @@ import { logoutAction } from "@/app/actions/auth-actions";
 import {
   TutorPortalClient,
   type TutorActivePickupNotice,
+  type TutorApprovedAdaptationItem,
   type TutorBathOrderSummary,
   type TutorCoTutorSummary,
+  type TutorContractSummary,
   type TutorDogCardData,
   type TutorHotelOrderSummary,
+  type TutorLedgerSummary,
 } from "@/components/tutor/tutor-portal-client";
 import type { TutorHotelStayItem } from "@/components/tutor/tutor-stays-section";
 import { requireAuthContext } from "@/lib/auth-context";
 import { getSaoPauloDayBounds, getSaoPauloTodayDateString } from "@/lib/date";
 import { getEffectiveMealStatusForToday } from "@/lib/diary-helpers";
 import { formatDisplayGreetingName } from "@/lib/format";
+import { getSaoPauloCurrentMonthString } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -123,6 +127,9 @@ export default async function TutorPortalPage() {
     rawRecentBaths,
     rawRecentHotels,
     rawCoTutors,
+    rawApprovedAdaptations,
+    rawContracts,
+    rawLedgerEntries,
   ] =
     tutorIds.length > 0
       ? await Promise.all([
@@ -201,8 +208,48 @@ export default async function TutorPortalPage() {
             },
             orderBy: { name: "asc" },
           }),
+          dogIds.length > 0
+            ? prisma.attendance.findMany({
+                where: {
+                  tenantId: ctx.tenantId,
+                  dogId: { in: dogIds },
+                  modality: "ADAPTATION",
+                  adaptationReport: { not: null },
+                  adaptationApprovedAt: { not: null },
+                },
+                include: {
+                  dog: { select: { name: true } },
+                  branch: { select: { name: true } },
+                },
+                orderBy: [{ adaptationApprovedAt: "desc" }],
+                take: 10,
+              })
+            : Promise.resolve([]),
+          prisma.contract.findMany({
+            where: {
+              tenantId: ctx.tenantId,
+              tutorId: { in: tutorIds },
+              status: { in: ["PENDING_SIGNATURE", "SIGNED"] },
+            },
+            include: {
+              branch: { select: { name: true } },
+              tutor: { select: { name: true } },
+            },
+            orderBy: { createdAt: "desc" },
+          }),
+          prisma.ledgerEntry.findMany({
+            where: {
+              tenantId: ctx.tenantId,
+              tutorId: { in: tutorIds },
+            },
+            include: {
+              dog: { select: { name: true } },
+            },
+            orderBy: [{ referenceMonth: "desc" }, { createdAt: "desc" }],
+            take: 50,
+          }),
         ])
-      : [[], [], [], [], [], []];
+      : [[], [], [], [], [], [], [], [], []];
 
   const todayDiaryByDogId = new Map<string, (typeof todayDiaryRows)[number]>();
   for (const row of todayDiaryRows) {
@@ -365,6 +412,45 @@ export default async function TutorPortalPage() {
     email: c.email,
   }));
 
+  const approvedAdaptations: TutorApprovedAdaptationItem[] =
+    rawApprovedAdaptations.map((att) => ({
+      id: att.id,
+      dogName: att.dog.name,
+      branchName: att.branch.name,
+      date: att.date,
+      adaptationReport: att.adaptationReport ?? "",
+      approvedAt: att.adaptationApprovedAt
+        ? att.adaptationApprovedAt.toISOString()
+        : att.date,
+    }));
+
+  const contracts: TutorContractSummary[] = rawContracts.map((c) => ({
+    id: c.id,
+    type: c.type,
+    title: c.title,
+    contentHtml: c.contentHtml,
+    monthlyAmount: Number(c.monthlyAmount),
+    status: c.status,
+    branchName: c.branch.name,
+    tutorName: c.tutor.name,
+    signedAt: c.signedAt ? c.signedAt.toISOString() : null,
+    signedIp: c.signedIp,
+    createdAt: c.createdAt.toISOString(),
+  }));
+
+  const currentMonthSP = getSaoPauloCurrentMonthString(now);
+  const ledgerEntries: TutorLedgerSummary[] = rawLedgerEntries.map((l) => ({
+    id: l.id,
+    category: l.category,
+    description: l.description,
+    amount: Number(l.amount),
+    referenceMonth: l.referenceMonth,
+    status: l.status,
+    dogName: l.dog?.name ?? null,
+    paidAt: l.paidAt ? l.paidAt.toISOString() : null,
+    createdAt: l.createdAt.toISOString(),
+  }));
+
   const hasExemptBenefit =
     ctx.exemptFromServiceFees ||
     Boolean(directTutor?.exemptFromServiceFees) ||
@@ -378,7 +464,7 @@ export default async function TutorPortalPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF6F0] text-[#3E2723]">
-      <header className="border-b border-[#E6D9C8] bg-[#FFFFFF]">
+      <header className="border-b border-[#E6D9C8] bg-[#FFFFFF] print:hidden">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-5 py-4">
           <div className="flex items-center gap-3">
             {ctx.tenant?.logoUrl ? (
@@ -429,9 +515,11 @@ export default async function TutorPortalPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-5 py-8">
+      <main className="mx-auto max-w-5xl px-5 py-8 print:max-w-none print:p-0">
         <TutorPortalClient
           todaySP={todaySP}
+          currentMonthSP={currentMonthSP}
+          tenantName={ctx.tenant?.name ?? "PetFlow"}
           hasExemptBenefit={hasExemptBenefit}
           dogs={dogs}
           activePickupNotices={activePickupNotices}
@@ -439,6 +527,9 @@ export default async function TutorPortalPage() {
           recentBaths={recentBaths}
           recentHotelReservations={recentHotelReservations}
           coTutors={coTutors}
+          approvedAdaptations={approvedAdaptations}
+          contracts={contracts}
+          ledgerEntries={ledgerEntries}
           authorizedPickupsText={authorizedPickupsText}
         />
       </main>
