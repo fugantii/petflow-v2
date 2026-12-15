@@ -17,6 +17,11 @@ import {
 import { evaluateCheckoutLateFee } from "@/lib/late-fee";
 import { formatCurrencyBRL, getSaoPauloCurrentMonthString } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
+import {
+  ALLOWED_UPLOAD_MIMES,
+  MAX_UPLOAD_BYTES,
+  validateDataUrlUpload,
+} from "@/lib/upload-security";
 
 export interface AttendanceActionResult {
   ok: boolean;
@@ -153,6 +158,24 @@ export async function performCheckinAction(
 
   const data = parsed.data;
   const { tenantId, branchId } = ctx;
+
+  const attachmentCheck = validateDataUrlUpload(data.prescriptionAttachmentUrl, {
+    allowedMimes: ALLOWED_UPLOAD_MIMES,
+    maxBytes: MAX_UPLOAD_BYTES,
+    allowHttps: false,
+  });
+  if (!attachmentCheck.ok) {
+    return { ok: false, message: attachmentCheck.message };
+  }
+  const safeAttachmentUrl = attachmentCheck.value;
+  const safeAttachmentType = safeAttachmentUrl
+    ? attachmentCheck.mime === "application/pdf"
+      ? "DOCUMENT"
+      : "IMAGE"
+    : null;
+  const safeAttachmentName = safeAttachmentUrl
+    ? data.prescriptionAttachmentName || null
+    : null;
   const date = data.date || getSaoPauloTodayDateString();
   const normalizedCheckInTime =
     normalizeTimeHHMM(data.checkInTime) ?? getSaoPauloCurrentTimeString();
@@ -289,9 +312,9 @@ export async function performCheckinAction(
         tutorInstructions: data.tutorInstructions || null,
         emergencyName: data.emergencyName || null,
         emergencyPhone: data.emergencyPhone || null,
-        prescriptionAttachmentUrl: data.prescriptionAttachmentUrl || null,
-        prescriptionAttachmentName: data.prescriptionAttachmentName || null,
-        prescriptionAttachmentType: data.prescriptionAttachmentType || null,
+        prescriptionAttachmentUrl: safeAttachmentUrl,
+        prescriptionAttachmentName: safeAttachmentName,
+        prescriptionAttachmentType: safeAttachmentType,
         breakfastEnabled,
         lunchEnabled,
         dinnerEnabled,

@@ -24,6 +24,7 @@ import {
 } from "@/app/actions/contract-actions";
 import { saveBranchPricingAction } from "@/app/actions/team-actions";
 import { formatDateBR, formatTimeSP } from "@/lib/date";
+import { sanitizeContractHtml } from "@/lib/html-security";
 import {
   calculateTutorMonthlyFee,
   formatCurrencyBRL,
@@ -892,7 +893,9 @@ export function ContractsClient({
 
             <div className="flex-1 overflow-y-auto p-6 print:overflow-visible print:p-4">
               <div
-                dangerouslySetInnerHTML={{ __html: viewingContract.contentHtml }}
+                dangerouslySetInnerHTML={{
+                  __html: sanitizeContractHtml(viewingContract.contentHtml),
+                }}
               />
 
               {viewingContract.status === "SIGNED" && viewingContract.signedAt ? (

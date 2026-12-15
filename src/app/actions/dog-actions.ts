@@ -6,6 +6,12 @@ import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
 import { isManagementRole } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
+import {
+  ALLOWED_IMAGE_MIMES,
+  ALLOWED_UPLOAD_MIMES,
+  MAX_UPLOAD_BYTES,
+  validateDataUrlUpload,
+} from "@/lib/upload-security";
 
 export interface DogActionResult {
   ok: boolean;
@@ -63,16 +69,28 @@ export async function saveDogAction(
   const data = parsed.data;
   const { tenantId, branchId } = ctx;
 
+  const photoCheck = validateDataUrlUpload(data.photoUrl, {
+    allowedMimes: ALLOWED_IMAGE_MIMES,
+    maxBytes: MAX_UPLOAD_BYTES,
+    allowHttps: true,
+    allowRelativePath: true,
+  });
+  if (!photoCheck.ok) {
+    return { ok: false, message: photoCheck.message };
+  }
+
+  const uniqueTutorIds = Array.from(new Set(data.tutorIds));
+
   // Valida que todos os tutores pertencem ao mesmo tenant
   const validTutors = await prisma.tutor.findMany({
     where: {
       tenantId,
-      id: { in: data.tutorIds },
+      id: { in: uniqueTutorIds },
     },
     select: { id: true },
   });
 
-  if (validTutors.length !== data.tutorIds.length) {
+  if (validTutors.length !== uniqueTutorIds.length) {
     return {
       ok: false,
       message: "Um ou mais tutores selecionados não pertencem a esta creche.",
@@ -92,7 +110,7 @@ export async function saveDogAction(
           name: data.name,
           breed: data.breed,
           size: data.size,
-          photoUrl: data.photoUrl || null,
+          photoUrl: photoCheck.value,
           allergies: data.allergies || null,
           fixedWeekdays: uniqueWeekdays,
           hasBreakfast: data.hasBreakfast,
@@ -104,7 +122,7 @@ export async function saveDogAction(
       });
 
       await tx.dogTutorLink.createMany({
-        data: data.tutorIds.map((tutorId, idx) => ({
+        data: uniqueTutorIds.map((tutorId, idx) => ({
           tenantId,
           dogId: dog.id,
           tutorId,
@@ -150,7 +168,7 @@ export async function saveDogAction(
         name: data.name,
         breed: data.breed,
         size: data.size,
-        photoUrl: data.photoUrl || null,
+        photoUrl: photoCheck.value,
         allergies: data.allergies || null,
         fixedWeekdays: uniqueWeekdays,
         hasBreakfast: data.hasBreakfast,
@@ -166,7 +184,7 @@ export async function saveDogAction(
     });
 
     await tx.dogTutorLink.createMany({
-      data: data.tutorIds.map((tutorId, idx) => ({
+      data: uniqueTutorIds.map((tutorId, idx) => ({
         tenantId,
         dogId: existingDog.id,
         tutorId,
@@ -230,6 +248,15 @@ export async function addVaccineRecordAction(
   }
 
   const data = parsed.data;
+  const proofCheck = validateDataUrlUpload(data.proofUrl, {
+    allowedMimes: ALLOWED_UPLOAD_MIMES,
+    maxBytes: MAX_UPLOAD_BYTES,
+    allowHttps: true,
+  });
+  if (!proofCheck.ok) {
+    return { ok: false, message: proofCheck.message };
+  }
+
   const dog = await prisma.dog.findFirst({
     where: {
       id: data.dogId,
@@ -261,7 +288,7 @@ export async function addVaccineRecordAction(
       name: data.name,
       appliedAt,
       expiresAt,
-      proofUrl: data.proofUrl || null,
+      proofUrl: proofCheck.value,
       verifiedByVet: canVerifyAsVet ? data.verifiedByVet : false,
     },
   });

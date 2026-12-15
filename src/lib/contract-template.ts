@@ -1,20 +1,11 @@
 import type { ContractType } from "@prisma/client";
 import { formatDateBR, getSaoPauloTodayDateString } from "@/lib/date";
+import { escapeHtml, sanitizeContractHtml } from "@/lib/html-security";
 import {
   formatCurrencyBRL,
   type BranchPricingConfig,
   type TutorMonthlyFeeCalculation,
 } from "@/lib/pricing";
-
-function escapeHtml(value: string | null | undefined): string {
-  if (!value) return "";
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 export interface ContractDocumentInput {
   type: ContractType;
@@ -172,5 +163,5 @@ export function buildContractHtmlAndTitle(
     </div>
   `.trim();
 
-  return { title, contentHtml };
+  return { title, contentHtml: sanitizeContractHtml(contentHtml) };
 }

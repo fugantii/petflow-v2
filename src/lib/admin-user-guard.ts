@@ -47,16 +47,39 @@ export async function requireTenantAdminTargetUser(
     };
   }
 
-  const targetUser = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      tenantId: true,
-    },
-  });
+  const cleanUserId = userId?.trim();
+  if (!cleanUserId) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Identificador de usuário inválido." },
+        { status: 400 }
+      ),
+    };
+  }
+
+  let targetUser: AdminUserTargetResult["targetUser"] | null = null;
+  try {
+    targetUser = await prisma.user.findUnique({
+      where: { id: cleanUserId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        tenantId: true,
+      },
+    });
+  } catch (err) {
+    console.error("Erro ao consultar usuário alvo:", err);
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Erro interno ao validar usuário." },
+        { status: 500 }
+      ),
+    };
+  }
 
   if (!targetUser) {
     return {

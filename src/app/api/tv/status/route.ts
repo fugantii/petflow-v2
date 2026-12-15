@@ -5,6 +5,7 @@ import { getTvStatusData } from "@/lib/tv-data";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  try {
   const ctx = await resolveAuthContextOrNull();
   if (!ctx) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
@@ -26,4 +27,11 @@ export async function GET() {
   }
 
   return NextResponse.json(data, { status: 200 });
+  } catch (err) {
+    console.error("Erro ao carregar status do Modo TV:", err);
+    return NextResponse.json(
+      { error: "Erro interno ao carregar dados da TV." },
+      { status: 500 }
+    );
+  }
 }

@@ -24,6 +24,7 @@ import { requireAuthContext } from "@/lib/auth-context";
 import { getSaoPauloDayBounds, getSaoPauloTodayDateString } from "@/lib/date";
 import { getEffectiveMealStatusForToday } from "@/lib/diary-helpers";
 import { formatDisplayGreetingName } from "@/lib/format";
+import { sanitizeContractHtml } from "@/lib/html-security";
 import { getSaoPauloCurrentMonthString } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 
@@ -470,7 +471,7 @@ export default async function TutorPortalPage() {
     id: c.id,
     type: c.type,
     title: c.title,
-    contentHtml: c.contentHtml,
+    contentHtml: sanitizeContractHtml(c.contentHtml),
     monthlyAmount: Number(c.monthlyAmount),
     status: c.status,
     branchName: c.branch.name,

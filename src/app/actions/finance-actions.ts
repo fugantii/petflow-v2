@@ -11,6 +11,11 @@ import {
   roundCurrency,
 } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
+import {
+  ALLOWED_UPLOAD_MIMES,
+  MAX_UPLOAD_BYTES,
+  validateDataUrlUpload,
+} from "@/lib/upload-security";
 
 export interface FinanceActionResult {
   ok: boolean;
@@ -335,6 +340,15 @@ export async function saveExpenseAction(
   }
 
   const data = parsed.data;
+  const receiptCheck = validateDataUrlUpload(data.receiptUrl, {
+    allowedMimes: ALLOWED_UPLOAD_MIMES,
+    maxBytes: MAX_UPLOAD_BYTES,
+    allowHttps: true,
+  });
+  if (!receiptCheck.ok) {
+    return { ok: false, message: receiptCheck.message };
+  }
+
   const expenseDate = new Date(`${data.expenseDate}T12:00:00-03:00`);
   const dueDate =
     data.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(data.dueDate)
@@ -354,7 +368,7 @@ export async function saveExpenseAction(
         dueDate,
         paymentMethod: data.paymentMethod,
         status: data.status,
-        receiptUrl: data.receiptUrl || null,
+        receiptUrl: receiptCheck.value,
         notes: data.notes || null,
         createdByUserId: ctx.userId,
       },
@@ -389,7 +403,7 @@ export async function saveExpenseAction(
       dueDate,
       paymentMethod: data.paymentMethod,
       status: data.status,
-      receiptUrl: data.receiptUrl || null,
+      receiptUrl: receiptCheck.value,
       notes: data.notes || null,
     },
   });

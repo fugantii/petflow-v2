@@ -180,7 +180,7 @@ export function NescauWidget({
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    const trimmed = input.trim();
+    const trimmed = input.trim().slice(0, 1000);
     if (!trimmed || isLoading) return;
 
     const userMsg: ChatMessage = {
@@ -203,7 +203,7 @@ export function NescauWidget({
           contextMode,
           history: nextMessages.slice(-6).map((m) => ({
             role: m.role,
-            content: m.content,
+            content: m.content.slice(0, 1000),
           })),
         }),
       });
@@ -366,6 +366,7 @@ export function NescauWidget({
 
             <input
               type="text"
+              maxLength={1000}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={

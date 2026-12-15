@@ -9,6 +9,11 @@ import {
   type MealSlotKey,
 } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
+import {
+  ALLOWED_IMAGE_MIMES,
+  MAX_UPLOAD_BYTES,
+  validateDataUrlUpload,
+} from "@/lib/upload-security";
 
 export interface DiaryActionResult {
   ok: boolean;
@@ -37,7 +42,7 @@ const saveDiarySchema = z.object({
   diaryNotes: z.string().max(2000).nullable().optional(),
   photoOfDayUrl: z
     .string()
-    .max(3_500_000, "A foto excede o limite permitido.")
+    .max(4_500_000, "A foto excede o limite permitido.")
     .nullable()
     .optional(),
 });
@@ -109,9 +114,16 @@ export async function saveDiaryEntryAction(
       : null;
   const behaviors = data.behaviors.filter((b) => VALID_BEHAVIORS.has(b));
   const diaryNotes = data.diaryNotes?.trim() ? data.diaryNotes.trim() : null;
-  const photoOfDayUrl = data.photoOfDayUrl?.trim()
-    ? data.photoOfDayUrl.trim()
-    : null;
+
+  const photoCheck = validateDataUrlUpload(data.photoOfDayUrl, {
+    allowedMimes: ALLOWED_IMAGE_MIMES,
+    maxBytes: MAX_UPLOAD_BYTES,
+    allowHttps: true,
+  });
+  if (!photoCheck.ok) {
+    return { ok: false, message: photoCheck.message };
+  }
+  const photoOfDayUrl = photoCheck.value;
 
   await prisma.attendance.update({
     where: { id: existing.id },

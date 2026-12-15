@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { escapeHtml } from "@/lib/html-security";
 
 export interface SendMailResult {
   sent: boolean;
@@ -11,15 +12,6 @@ export function getAppBaseUrl(): string {
     process.env.AUTH_URL ||
     "http://localhost:3000";
   return raw.replace(/\/+$/, "");
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function createGmailTransporter() {
@@ -93,7 +85,7 @@ export async function sendInitialPasswordEmail(params: {
   if (!setup) {
     return {
       sent: false,
-      error: "Credenciais GMAIL_USER / GMAIL_APP_PASSWORD não configuradas.",
+      error: "Serviço de envio de e-mail não configurado no servidor.",
     };
   }
 
@@ -151,10 +143,7 @@ export async function sendInitialPasswordEmail(params: {
     console.error("Erro ao enviar e-mail de senha inicial:", err);
     return {
       sent: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "Falha ao conectar no serviço SMTP do Gmail.",
+      error: "Falha ao conectar no serviço de envio de e-mail.",
     };
   }
 }
@@ -169,7 +158,7 @@ export async function sendPasswordResetEmail(params: {
   if (!setup) {
     return {
       sent: false,
-      error: "Credenciais GMAIL_USER / GMAIL_APP_PASSWORD não configuradas.",
+      error: "Serviço de envio de e-mail não configurado no servidor.",
     };
   }
 
@@ -217,10 +206,7 @@ export async function sendPasswordResetEmail(params: {
     console.error("Erro ao enviar e-mail de troca de senha:", err);
     return {
       sent: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "Falha ao conectar no serviço SMTP do Gmail.",
+      error: "Falha ao conectar no serviço de envio de e-mail.",
     };
   }
 }
@@ -236,7 +222,7 @@ export async function sendAdaptationApprovedEmail(params: {
   if (!setup) {
     return {
       sent: false,
-      error: "Credenciais GMAIL_USER / GMAIL_APP_PASSWORD não configuradas.",
+      error: "Serviço de envio de e-mail não configurado no servidor.",
     };
   }
 
@@ -282,10 +268,7 @@ export async function sendAdaptationApprovedEmail(params: {
     console.error("Erro ao enviar e-mail de adaptação aprovada:", err);
     return {
       sent: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "Falha ao conectar no serviço SMTP do Gmail.",
+      error: "Falha ao conectar no serviço de envio de e-mail.",
     };
   }
 }
@@ -303,7 +286,7 @@ export async function sendPendingContractEmail(params: {
   if (!setup) {
     return {
       sent: false,
-      error: "Credenciais GMAIL_USER / GMAIL_APP_PASSWORD não configuradas.",
+      error: "Serviço de envio de e-mail não configurado no servidor.",
     };
   }
 
@@ -353,10 +336,7 @@ export async function sendPendingContractEmail(params: {
     console.error("Erro ao enviar e-mail de contrato pendente:", err);
     return {
       sent: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "Falha ao conectar no serviço SMTP do Gmail.",
+      error: "Falha ao conectar no serviço de envio de e-mail.",
     };
   }
 }

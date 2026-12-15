@@ -59,6 +59,7 @@ import {
   WEEKDAY_OPTIONS,
 } from "@/lib/constants";
 import { formatDateBR, formatTimeSP } from "@/lib/date";
+import { sanitizeContractHtml } from "@/lib/html-security";
 import {
   calculateHaversineDistanceMeters,
   formatDistanceLabel,
@@ -1685,7 +1686,7 @@ export function TutorPortalClient({
             <div className="flex-1 space-y-5 overflow-y-auto p-6 print:overflow-visible print:p-4">
               <div
                 dangerouslySetInnerHTML={{
-                  __html: activeContractModal.contentHtml,
+                  __html: sanitizeContractHtml(activeContractModal.contentHtml),
                 }}
               />
 

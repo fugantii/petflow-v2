@@ -7,6 +7,11 @@ import { requireScopedAuthContext } from "@/lib/auth-context";
 import { isManagementRole } from "@/lib/constants";
 import { roundCurrency } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
+import {
+  ALLOWED_UPLOAD_MIMES,
+  MAX_UPLOAD_BYTES,
+  validateDataUrlUpload,
+} from "@/lib/upload-security";
 
 export interface PayrollActionResult {
   ok: boolean;
@@ -47,6 +52,15 @@ export async function saveStaffPayrollAction(
   }
 
   const data = parsed.data;
+  const receiptCheck = validateDataUrlUpload(data.receiptUrl, {
+    allowedMimes: ALLOWED_UPLOAD_MIMES,
+    maxBytes: MAX_UPLOAD_BYTES,
+    allowHttps: true,
+  });
+  if (!receiptCheck.ok) {
+    return { ok: false, message: receiptCheck.message };
+  }
+
   const targetUser = await prisma.user.findFirst({
     where: {
       id: data.userId,
@@ -94,7 +108,7 @@ export async function saveStaffPayrollAction(
         status: data.status,
         paidAt:
           data.status === "PAID" ? existing.paidAt ?? new Date() : null,
-        receiptUrl: data.receiptUrl || null,
+        receiptUrl: receiptCheck.value,
       },
     });
   } else {
@@ -111,7 +125,7 @@ export async function saveStaffPayrollAction(
         pixKey: data.pixKey || null,
         status: data.status,
         paidAt: data.status === "PAID" ? new Date() : null,
-        receiptUrl: data.receiptUrl || null,
+        receiptUrl: receiptCheck.value,
       },
     });
   }

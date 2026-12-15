@@ -12,6 +12,11 @@ import {
   requireSuperAdminContext,
 } from "@/lib/auth-context";
 import { prisma } from "@/lib/prisma";
+import {
+  ALLOWED_IMAGE_MIMES,
+  MAX_UPLOAD_BYTES,
+  validateDataUrlUpload,
+} from "@/lib/upload-security";
 
 export interface ActionResult {
   ok: boolean;
@@ -70,6 +75,16 @@ export async function createTenantAction(
 
   const data = parsed.data;
 
+  const logoCheck = validateDataUrlUpload(data.logoUrl, {
+    allowedMimes: ALLOWED_IMAGE_MIMES,
+    maxBytes: MAX_UPLOAD_BYTES,
+    allowHttps: true,
+    allowRelativePath: true,
+  });
+  if (!logoCheck.ok) {
+    return { ok: false, message: logoCheck.message };
+  }
+
   const [existingSlug, existingAdminEmail] = await Promise.all([
     prisma.tenant.findUnique({ where: { slug: data.slug }, select: { id: true } }),
     prisma.user.findUnique({ where: { email: data.adminEmail }, select: { id: true } }),
@@ -87,40 +102,48 @@ export async function createTenantAction(
 
   const passwordHash = await bcrypt.hash(data.adminPassword, 10);
 
-  await prisma.$transaction(async (tx) => {
-    const tenant = await tx.tenant.create({
-      data: {
-        name: data.name,
-        slug: data.slug,
-        logoUrl: data.logoUrl || null,
-        plan: data.plan,
-        activeModules: data.activeModules,
-        isActive: data.isActive,
-      },
-    });
+  try {
+    await prisma.$transaction(async (tx) => {
+      const tenant = await tx.tenant.create({
+        data: {
+          name: data.name,
+          slug: data.slug,
+          logoUrl: logoCheck.value,
+          plan: data.plan,
+          activeModules: data.activeModules,
+          isActive: data.isActive,
+        },
+      });
 
-    const branch = await tx.branch.create({
-      data: {
-        tenantId: tenant.id,
-        name: data.firstBranchName,
-        address: data.firstBranchAddress || null,
-        phone: data.firstBranchPhone || null,
-      },
-    });
+      const branch = await tx.branch.create({
+        data: {
+          tenantId: tenant.id,
+          name: data.firstBranchName,
+          address: data.firstBranchAddress || null,
+          phone: data.firstBranchPhone || null,
+        },
+      });
 
-    await tx.user.create({
-      data: {
-        tenantId: tenant.id,
-        name: data.adminName,
-        email: data.adminEmail,
-        passwordHash,
-        role: UserRole.TENANT_ADMIN,
-        jobRoles: ["ADMIN", "MANAGER"],
-        allowedBranchIds: [branch.id],
-        isActive: true,
-      },
+      await tx.user.create({
+        data: {
+          tenantId: tenant.id,
+          name: data.adminName,
+          email: data.adminEmail,
+          passwordHash,
+          role: UserRole.TENANT_ADMIN,
+          jobRoles: ["ADMIN", "MANAGER"],
+          allowedBranchIds: [branch.id],
+          isActive: true,
+        },
+      });
     });
-  });
+  } catch (err) {
+    console.error("Erro ao criar creche:", err);
+    return {
+      ok: false,
+      message: "Erro interno ao criar a creche. Verifique os dados e tente novamente.",
+    };
+  }
 
   revalidatePath("/super-admin");
   revalidatePath("/super-admin/migracao");
@@ -142,6 +165,16 @@ export async function updateTenantAction(
 
   const data = parsed.data;
 
+  const logoCheck = validateDataUrlUpload(data.logoUrl, {
+    allowedMimes: ALLOWED_IMAGE_MIMES,
+    maxBytes: MAX_UPLOAD_BYTES,
+    allowHttps: true,
+    allowRelativePath: true,
+  });
+  if (!logoCheck.ok) {
+    return { ok: false, message: logoCheck.message };
+  }
+
   const existingSlug = await prisma.tenant.findFirst({
     where: {
       slug: data.slug,
@@ -154,17 +187,22 @@ export async function updateTenantAction(
     return { ok: false, message: "Já existe outra creche usando este slug." };
   }
 
-  await prisma.tenant.update({
-    where: { id: data.tenantId },
-    data: {
-      name: data.name,
-      slug: data.slug,
-      logoUrl: data.logoUrl || null,
-      plan: data.plan,
-      activeModules: data.activeModules,
-      isActive: data.isActive,
-    },
-  });
+  try {
+    await prisma.tenant.update({
+      where: { id: data.tenantId },
+      data: {
+        name: data.name,
+        slug: data.slug,
+        logoUrl: logoCheck.value,
+        plan: data.plan,
+        activeModules: data.activeModules,
+        isActive: data.isActive,
+      },
+    });
+  } catch (err) {
+    console.error("Erro ao atualizar creche:", err);
+    return { ok: false, message: "Erro interno ao atualizar a creche." };
+  }
 
   revalidatePath("/super-admin");
   revalidatePath("/super-admin/migracao");
@@ -178,10 +216,15 @@ export async function toggleTenantStatusAction(
 ): Promise<ActionResult> {
   await requireSuperAdminContext();
 
-  await prisma.tenant.update({
-    where: { id: tenantId },
-    data: { isActive },
-  });
+  try {
+    await prisma.tenant.update({
+      where: { id: tenantId },
+      data: { isActive },
+    });
+  } catch (err) {
+    console.error("Erro ao alterar status da creche:", err);
+    return { ok: false, message: "Não foi possível alterar o status da creche." };
+  }
 
   revalidatePath("/super-admin");
   return {
@@ -359,6 +402,39 @@ export async function importLegacyCsvAction(formData: FormData): Promise<CsvImpo
     return {
       ok: false,
       message: "Envie um arquivo CSV válido.",
+      created: 0,
+      updated: 0,
+      ignored: 0,
+      tutorsCreated: 0,
+      dogsCreated: 0,
+      dogsUpdated: 0,
+      details: [],
+    };
+  }
+
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return {
+      ok: false,
+      message: "O arquivo CSV excede o limite máximo de 3MB.",
+      created: 0,
+      updated: 0,
+      ignored: 0,
+      tutorsCreated: 0,
+      dogsCreated: 0,
+      dogsUpdated: 0,
+      details: [],
+    };
+  }
+
+  const allowedCsvMime =
+    file.type === "" ||
+    file.type === "text/csv" ||
+    file.type === "text/plain" ||
+    file.type === "application/vnd.ms-excel";
+  if (!file.name.toLowerCase().endsWith(".csv") || !allowedCsvMime) {
+    return {
+      ok: false,
+      message: "Formato inválido. Envie apenas arquivo .csv.",
       created: 0,
       updated: 0,
       ignored: 0,

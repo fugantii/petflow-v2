@@ -8,6 +8,11 @@ import {
 } from "@/lib/auth-context";
 import { isManagementRole } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
+import {
+  ALLOWED_IMAGE_MIMES,
+  MAX_UPLOAD_BYTES,
+  validateDataUrlUpload,
+} from "@/lib/upload-security";
 
 export interface MessageActionResult {
   ok: boolean;
@@ -16,13 +21,23 @@ export interface MessageActionResult {
 
 const attachmentSchema = z
   .string()
-  .max(1_500_000, "Imagem muito grande. Use um arquivo menor.")
-  .refine(
-    (val) => val.startsWith("data:image/") || val.startsWith("https://"),
-    "Anexo inválido. Envie apenas imagens."
-  )
+  .max(4_500_000, "Imagem muito grande. Use um arquivo menor (máximo 3MB).")
   .optional()
   .nullable();
+
+function validateMessageAttachment(
+  rawUrl: string | null | undefined
+): { ok: true; value: string | null } | { ok: false; message: string } {
+  const res = validateDataUrlUpload(rawUrl, {
+    allowedMimes: ALLOWED_IMAGE_MIMES,
+    maxBytes: MAX_UPLOAD_BYTES,
+    allowHttps: true,
+  });
+  if (!res.ok) {
+    return { ok: false, message: res.message };
+  }
+  return { ok: true, value: res.value };
+}
 
 const directMessageStaffSchema = z.object({
   tutorId: z.string().min(1, "Selecione um tutor."),
@@ -62,7 +77,12 @@ export async function sendDirectMessageStaffAction(
   }
 
   const { tutorId, content, attachmentUrl } = parsed.data;
-  if (!content && !attachmentUrl) {
+  const attachmentCheck = validateMessageAttachment(attachmentUrl);
+  if (!attachmentCheck.ok) {
+    return { ok: false, message: attachmentCheck.message };
+  }
+  const safeAttachmentUrl = attachmentCheck.value;
+  if (!content && !safeAttachmentUrl) {
     return {
       ok: false,
       message: "Digite uma mensagem ou anexe uma imagem para enviar.",
@@ -103,7 +123,7 @@ export async function sendDirectMessageStaffAction(
       senderUserId: ctx.userId,
       senderName: ctx.name,
       content: content || "📷 Imagem enviada",
-      attachmentUrl: attachmentUrl ?? null,
+      attachmentUrl: safeAttachmentUrl,
     },
   });
 
@@ -131,6 +151,11 @@ export async function publishAnnouncementAction(
     };
   }
 
+  const attachmentCheck = validateMessageAttachment(parsed.data.attachmentUrl);
+  if (!attachmentCheck.ok) {
+    return { ok: false, message: attachmentCheck.message };
+  }
+
   await prisma.message.create({
     data: {
       tenantId: ctx.tenantId,
@@ -140,7 +165,7 @@ export async function publishAnnouncementAction(
       senderUserId: ctx.userId,
       senderName: ctx.name,
       content: parsed.data.content,
-      attachmentUrl: parsed.data.attachmentUrl ?? null,
+      attachmentUrl: attachmentCheck.value,
     },
   });
 
@@ -168,6 +193,11 @@ export async function sendStaffInternalNoteAction(
     };
   }
 
+  const attachmentCheck = validateMessageAttachment(parsed.data.attachmentUrl);
+  if (!attachmentCheck.ok) {
+    return { ok: false, message: attachmentCheck.message };
+  }
+
   await prisma.message.create({
     data: {
       tenantId: ctx.tenantId,
@@ -177,7 +207,7 @@ export async function sendStaffInternalNoteAction(
       senderUserId: ctx.userId,
       senderName: ctx.name,
       content: parsed.data.content,
-      attachmentUrl: parsed.data.attachmentUrl ?? null,
+      attachmentUrl: attachmentCheck.value,
     },
   });
 
@@ -247,7 +277,12 @@ export async function sendTutorDirectMessageAction(
   }
 
   const { tutorId, content, attachmentUrl } = parsed.data;
-  if (!content && !attachmentUrl) {
+  const attachmentCheck = validateMessageAttachment(attachmentUrl);
+  if (!attachmentCheck.ok) {
+    return { ok: false, message: attachmentCheck.message };
+  }
+  const safeAttachmentUrl = attachmentCheck.value;
+  if (!content && !safeAttachmentUrl) {
     return {
       ok: false,
       message: "Digite uma mensagem ou selecione uma imagem.",
@@ -296,7 +331,7 @@ export async function sendTutorDirectMessageAction(
       senderUserId: ctx.userId,
       senderName: ctx.name,
       content: content || "📷 Imagem enviada",
-      attachmentUrl: attachmentUrl ?? null,
+      attachmentUrl: safeAttachmentUrl,
     },
   });
 

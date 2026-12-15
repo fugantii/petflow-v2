@@ -8,6 +8,7 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ attendanceId: string }> }
 ) {
+  try {
   const ctx = await resolveAuthContextOrNull();
   if (!ctx) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
@@ -47,4 +48,11 @@ export async function GET(
   }
 
   return NextResponse.json(result.data, { status: 200 });
+  } catch (err) {
+    console.error("Erro ao consultar ficha de hospedagem do tutor:", err);
+    return NextResponse.json(
+      { error: "Erro interno ao carregar ficha de hospedagem." },
+      { status: 500 }
+    );
+  }
 }

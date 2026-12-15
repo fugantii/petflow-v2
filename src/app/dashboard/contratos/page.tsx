@@ -7,6 +7,7 @@ import {
 } from "@/components/contracts/contracts-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
 import { isManagementRole } from "@/lib/constants";
+import { sanitizeContractHtml } from "@/lib/html-security";
 import { extractBranchPricing } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 
@@ -150,7 +151,7 @@ export default async function ContratosPage() {
     tutorEmail: c.tutor.email,
     type: c.type,
     title: c.title,
-    contentHtml: c.contentHtml,
+    contentHtml: sanitizeContractHtml(c.contentHtml),
     monthlyAmount: Number(c.monthlyAmount),
     status: c.status,
     signedAt: c.signedAt ? c.signedAt.toISOString() : null,

@@ -16,6 +16,7 @@ import { prisma } from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  try {
   const ctx = await resolveAuthContextOrNull();
   if (!ctx) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
@@ -176,4 +177,11 @@ export async function GET() {
     dueMeals,
     escalatedMeals: dueMeals.filter((m) => m.isAdminEscalated),
   });
+  } catch (err) {
+    console.error("Erro ao consultar alertas operacionais:", err);
+    return NextResponse.json(
+      { error: "Erro interno ao consultar alertas operacionais." },
+      { status: 500 }
+    );
+  }
 }

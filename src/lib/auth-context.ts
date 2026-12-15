@@ -75,7 +75,9 @@ export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
   }
 
   const cookieStore = await cookies();
-  const isSuperAdmin = user.role === "SUPER_ADMIN";
+  // Cookies de Modo Suporte só podem ser lidos quando session.user.role === "SUPER_ADMIN" (validado também no banco)
+  const isSuperAdmin =
+    session.user.role === "SUPER_ADMIN" && user.role === "SUPER_ADMIN";
 
   let targetTenantId = user.tenantId;
   let isSupportMode = false;
@@ -145,9 +147,10 @@ export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
       ? allBranches.filter((b) => user.allowedBranchIds.includes(b.id))
       : allBranches;
 
-  const cookieBranchId = isSupportMode
-    ? cookieStore.get(SUPPORT_BRANCH_COOKIE)?.value
-    : cookieStore.get(ACTIVE_BRANCH_COOKIE)?.value;
+  const cookieBranchId =
+    isSuperAdmin && isSupportMode
+      ? cookieStore.get(SUPPORT_BRANCH_COOKIE)?.value
+      : cookieStore.get(ACTIVE_BRANCH_COOKIE)?.value;
 
   const activeBranch =
     allowedBranches.find((b) => b.id === cookieBranchId) ??

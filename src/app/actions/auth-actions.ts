@@ -1,7 +1,7 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
@@ -13,6 +13,7 @@ import {
   requireAuthContext,
 } from "@/lib/auth-context";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
 
 export interface LoginActionState {
   error?: string;
@@ -32,6 +33,20 @@ export async function loginAction(
 
   if (!email || !password) {
     return { error: "Informe seu e-mail e senha." };
+  }
+
+  const headerStore = await headers();
+  const ip = getClientIpFromHeaders(headerStore);
+  const ipLimit = checkRateLimit({
+    key: `login:action:ip:${ip}`,
+    limit: 15,
+    windowMs: 60_000,
+  });
+  if (!ipLimit.allowed) {
+    return {
+      error:
+        "Muitas tentativas de login. Aguarde 1 minuto antes de tentar novamente.",
+    };
   }
 
   try {
@@ -70,9 +85,10 @@ export async function setActiveBranchAction(branchId: string) {
   }
 
   const cookieStore = await cookies();
-  const cookieName = ctx.isSupportMode
-    ? SUPPORT_BRANCH_COOKIE
-    : ACTIVE_BRANCH_COOKIE;
+  const cookieName =
+    ctx.isSuperAdmin && ctx.isSupportMode
+      ? SUPPORT_BRANCH_COOKIE
+      : ACTIVE_BRANCH_COOKIE;
 
   cookieStore.set(cookieName, branchId, {
     path: "/",
@@ -89,6 +105,20 @@ export async function resetPasswordWithTokenAction(
   _prevState: ResetPasswordActionState,
   formData: FormData
 ): Promise<ResetPasswordActionState> {
+  const headerStore = await headers();
+  const ip = getClientIpFromHeaders(headerStore);
+  const resetLimit = checkRateLimit({
+    key: `reset-password:ip:${ip}`,
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!resetLimit.allowed) {
+    return {
+      error:
+        "Muitas tentativas de redefinição em sequência. Aguarde 1 minuto e tente novamente.",
+    };
+  }
+
   const token = String(formData.get("token") ?? "").trim();
   const password = String(formData.get("password") ?? "");
   const confirmPassword = String(formData.get("confirmPassword") ?? "");

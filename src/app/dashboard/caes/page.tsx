@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import {
   DogsClient,
   type DogListItem,
@@ -9,6 +10,9 @@ import { prisma } from "@/lib/prisma";
 
 export default async function CaesPage() {
   const ctx = await requireScopedAuthContext();
+  if (ctx.role === "TUTOR" && !ctx.isSuperAdmin) {
+    redirect("/tutor");
+  }
 
   const [rawDogs, rawTutors, signedContracts] = await Promise.all([
     prisma.dog.findMany({

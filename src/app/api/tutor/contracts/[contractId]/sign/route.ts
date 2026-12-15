@@ -9,6 +9,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ contractId: string }> }
 ) {
+  try {
   const ctx = await resolveAuthContextOrNull();
   if (!ctx) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
@@ -103,14 +104,26 @@ export async function POST(
 
   const signedAt = new Date();
 
-  await prisma.contract.update({
-    where: { id: contract.id },
+  const updated = await prisma.contract.updateMany({
+    where: {
+      id: contract.id,
+      tenantId: ctx.tenantId,
+      tutorId: { in: allowedTutorIds },
+      status: "PENDING_SIGNATURE",
+    },
     data: {
       status: "SIGNED",
       signedAt,
       signedIp: clientIp,
     },
   });
+
+  if (updated.count !== 1) {
+    return NextResponse.json(
+      { error: "Este contrato não está mais pendente de assinatura." },
+      { status: 400 }
+    );
+  }
 
   revalidatePath("/tutor");
   revalidatePath("/dashboard/contratos");
@@ -125,4 +138,11 @@ export async function POST(
     },
     { status: 200 }
   );
+  } catch (err) {
+    console.error("Erro ao assinar contrato:", err);
+    return NextResponse.json(
+      { error: "Erro interno ao registrar assinatura do contrato." },
+      { status: 500 }
+    );
+  }
 }
