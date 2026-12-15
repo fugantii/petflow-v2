@@ -83,6 +83,53 @@ export function canAccessCareTabs(
   return jobRoles.includes("MONITOR") || jobRoles.includes("VET");
 }
 
+export function canAccessBaths(
+  role: UserRole,
+  jobRoles: string[],
+  isSuperAdmin = false
+): boolean {
+  if (isManagementRole(role, jobRoles, isSuperAdmin)) return true;
+  return (
+    jobRoles.includes("BATHER") ||
+    jobRoles.includes("MONITOR") ||
+    jobRoles.includes("VET")
+  );
+}
+
+export function isBatherOnlyRole(
+  role: UserRole,
+  jobRoles: string[],
+  isSuperAdmin = false
+): boolean {
+  if (isManagementRole(role, jobRoles, isSuperAdmin)) return false;
+  if (canAccessCareTabs(role, jobRoles, isSuperAdmin)) return false;
+  return jobRoles.includes("BATHER");
+}
+
+export const BATH_SERVICE_OPTIONS = [
+  "Banho Simples",
+  "Banho + Tosa Higiênica",
+  "Banho + Tosa Completa",
+  "Hidratação",
+] as const;
+
+export const BATH_STATUS_LABELS: Record<string, string> = {
+  REQUESTED: "Aguardando aprovação",
+  SCHEDULED: "Agendado",
+  CALLED_TO_TV: "Chamado na TV",
+  IN_PROGRESS: "No banho",
+  DONE: "Concluído",
+  CANCELED: "Cancelado",
+};
+
+export const HOTEL_RESERVATION_STATUS_LABELS: Record<string, string> = {
+  PENDING: "Aguardando aprovação",
+  CONFIRMED: "Confirmada",
+  CHECKED_IN: "Hospedado",
+  COMPLETED: "Concluída",
+  CANCELED: "Cancelada",
+};
+
 export type MealSlotKey = "breakfast" | "lunch" | "dinner";
 
 export const MEAL_SLOT_LABELS: Record<MealSlotKey, string> = {

@@ -3,6 +3,7 @@ import {
   PresenceClient,
   type PeriodDaySummary,
   type PresenceItem,
+  type PresencePickupNoticeItem,
 } from "@/components/attendance/presence-client";
 import { requireAuthContext } from "@/lib/auth-context";
 import {
@@ -57,11 +58,15 @@ export default async function PresencePage({
   const weekday = getWeekdayFromDateString(selectedDate);
   const { startOfDay, endOfDay } = getSaoPauloDayBounds(selectedDate);
 
+  const { startOfDay: todayStart, endOfDay: todayEnd } =
+    getSaoPauloDayBounds(todaySP);
+
   const [
     dateAttendances,
     carryOverHotelAttendances,
     activeDogs,
     dayReservations,
+    rawPickupNotices,
   ] = await Promise.all([
     prisma.attendance.findMany({
       where: {
@@ -138,6 +143,22 @@ export default async function PresencePage({
         checkOutDate: { gte: startOfDay },
       },
       select: { dogId: true },
+    }),
+    prisma.pickupNotice.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        branchId: ctx.branchId,
+        dismissedAt: null,
+        createdAt: { gte: todayStart, lte: todayEnd },
+      },
+      include: {
+        tutor: { select: { name: true, phone: true } },
+      },
+      orderBy: [
+        { arrivedAtGate: "desc" },
+        { arrivedAtGateAt: "desc" },
+        { createdAt: "desc" },
+      ],
     }),
   ]);
 
@@ -296,6 +317,37 @@ export default async function PresencePage({
     });
   }
 
+  const activeDogMap = new Map(activeDogs.map((d) => [d.id, d]));
+  const presentAttendanceByDogId = new Map<string, string>();
+  for (const item of dailyItems) {
+    if (item.status === "PRESENT" && item.attendanceId) {
+      presentAttendanceByDogId.set(item.dogId, item.attendanceId);
+    }
+  }
+
+  const activePickupNotices: PresencePickupNoticeItem[] = rawPickupNotices.map(
+    (n) => ({
+      id: n.id,
+      tutorName: n.tutor.name,
+      tutorPhone: n.tutor.phone,
+      estimatedTime: n.estimatedTime,
+      arrivedAtGate: n.arrivedAtGate,
+      arrivedAtGateAt: n.arrivedAtGateAt
+        ? n.arrivedAtGateAt.toISOString()
+        : null,
+      viaGps: n.viaGps,
+      createdAt: n.createdAt.toISOString(),
+      dogs: n.dogIds
+        .map((id) => activeDogMap.get(id))
+        .filter((d): d is NonNullable<typeof d> => Boolean(d))
+        .map((d) => ({
+          id: d.id,
+          name: d.name,
+          presentAttendanceId: presentAttendanceByDogId.get(d.id) ?? null,
+        })),
+    })
+  );
+
   return (
     <PresenceClient
       selectedDate={selectedDate}
@@ -304,6 +356,7 @@ export default async function PresencePage({
       maxHotelCapacity={maxHotelCapacity}
       dailyItems={dailyItems}
       periodSummaries={periodSummaries}
+      activePickupNotices={activePickupNotices}
     />
   );
 }

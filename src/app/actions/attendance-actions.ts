@@ -720,11 +720,40 @@ export async function performCheckoutAction(
         },
       });
     }
+
+    // Auto-dispensa avisos de portaria caso todos os cães do aviso já tenham saído
+    const activeNotices = await tx.pickupNotice.findMany({
+      where: {
+        tenantId,
+        branchId,
+        dismissedAt: null,
+        dogIds: { has: attendance.dogId },
+      },
+      select: { id: true, dogIds: true },
+    });
+
+    for (const notice of activeNotices) {
+      const stillPresentCount = await tx.attendance.count({
+        where: {
+          tenantId,
+          branchId,
+          dogId: { in: notice.dogIds },
+          status: "PRESENT",
+        },
+      });
+      if (stillPresentCount === 0) {
+        await tx.pickupNotice.update({
+          where: { id: notice.id },
+          data: { dismissedAt: now },
+        });
+      }
+    }
   });
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/presenca");
   revalidatePath("/dashboard/checkout");
+  revalidatePath("/dashboard/tv");
   revalidatePath("/tutor");
 
   return {

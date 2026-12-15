@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bath,
   BookOpenText,
   CalendarCheck,
   ClipboardCheck,
   Dog,
+  Inbox,
   LayoutDashboard,
   LogIn,
   Pill,
   Settings,
+  Tv,
   Users,
   UserSquare2,
   Utensils,
@@ -19,6 +22,7 @@ import {
 export interface DashboardNavItem {
   href: string;
   label: string;
+  badgeCount?: number;
   iconKey:
     | "overview"
     | "presence"
@@ -27,6 +31,9 @@ export interface DashboardNavItem {
     | "diary"
     | "feeding"
     | "medication"
+    | "baths"
+    | "orders"
+    | "tv"
     | "tutors"
     | "dogs"
     | "team"
@@ -46,6 +53,9 @@ const ICONS = {
   diary: BookOpenText,
   feeding: Utensils,
   medication: Pill,
+  baths: Bath,
+  orders: Inbox,
+  tv: Tv,
   tutors: UserSquare2,
   dogs: Dog,
   team: Users,
@@ -79,7 +89,18 @@ export function DashboardNav({
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
-              {item.label}
+              <span>{item.label}</span>
+              {item.badgeCount && item.badgeCount > 0 ? (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                    isActive
+                      ? "bg-white text-[#7C4A21]"
+                      : "bg-[#7C4A21] text-white"
+                  }`}
+                >
+                  {item.badgeCount}
+                </span>
+              ) : null}
             </Link>
           );
         })}
@@ -100,14 +121,27 @@ export function DashboardNav({
           <Link
             key={item.href}
             href={item.href}
-            className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+            className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
               isActive
                 ? "bg-[#7C4A21] text-white shadow-xs"
                 : "text-[#5D4037] hover:bg-[#FAF6F0]"
             }`}
           >
-            <Icon className="h-4 w-4" />
-            {item.label}
+            <span className="flex min-w-0 items-center gap-3">
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </span>
+            {item.badgeCount && item.badgeCount > 0 ? (
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
+                  isActive
+                    ? "bg-white text-[#7C4A21]"
+                    : "bg-[#7C4A21] text-white"
+                }`}
+              >
+                {item.badgeCount}
+              </span>
+            ) : null}
           </Link>
         );
       })}

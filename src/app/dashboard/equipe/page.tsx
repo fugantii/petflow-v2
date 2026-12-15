@@ -50,6 +50,8 @@ export default async function EquipePage() {
     name: b.name,
     address: b.address,
     phone: b.phone,
+    latitude: b.latitude,
+    longitude: b.longitude,
     closingTime: b.closingTime,
     lateFeePerBlock: Number(b.lateFeePerBlock),
     breakfastTime: b.breakfastTime,

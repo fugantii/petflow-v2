@@ -28,6 +28,8 @@ export default async function ConfiguracoesPage() {
     name: rawBranch.name,
     address: rawBranch.address,
     phone: rawBranch.phone,
+    latitude: rawBranch.latitude,
+    longitude: rawBranch.longitude,
     closingTime: rawBranch.closingTime,
     lateFeePerBlock: Number(rawBranch.lateFeePerBlock),
     breakfastTime: rawBranch.breakfastTime,

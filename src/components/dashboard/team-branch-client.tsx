@@ -46,6 +46,8 @@ export interface BranchItem {
   name: string;
   address: string | null;
   phone: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   closingTime: string;
   lateFeePerBlock: number;
   breakfastTime: string;

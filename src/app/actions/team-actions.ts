@@ -41,6 +41,14 @@ const saveBranchSchema = z.object({
   name: z.string().trim().min(2, "Informe o nome da filial."),
   address: z.string().trim().optional(),
   phone: z.string().trim().optional(),
+  latitude: z
+    .union([z.coerce.number().min(-90).max(90), z.literal(""), z.null()])
+    .optional()
+    .transform((v) => (v === "" ? null : v)),
+  longitude: z
+    .union([z.coerce.number().min(-180).max(180), z.literal(""), z.null()])
+    .optional()
+    .transform((v) => (v === "" ? null : v)),
   closingTime: z
     .string()
     .trim()
@@ -306,7 +314,7 @@ export async function saveTeamMemberAction(
 }
 
 export async function saveBranchAction(
-  payload: z.infer<typeof saveBranchSchema>
+  payload: z.input<typeof saveBranchSchema>
 ): Promise<TeamActionResult> {
   const ctx = await requireScopedAuthContext();
   if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
@@ -331,6 +339,8 @@ export async function saveBranchAction(
         name: data.name,
         address: data.address || null,
         phone: data.phone || null,
+        latitude: data.latitude ?? null,
+        longitude: data.longitude ?? null,
         closingTime: data.closingTime,
         lateFeePerBlock: data.lateFeePerBlock,
         maxDaycareCapacity: data.maxDaycareCapacity,
@@ -364,6 +374,8 @@ export async function saveBranchAction(
       name: data.name,
       address: data.address || null,
       phone: data.phone || null,
+      ...(data.latitude !== undefined ? { latitude: data.latitude } : {}),
+      ...(data.longitude !== undefined ? { longitude: data.longitude } : {}),
       closingTime: data.closingTime,
       lateFeePerBlock: data.lateFeePerBlock,
       maxDaycareCapacity: data.maxDaycareCapacity,

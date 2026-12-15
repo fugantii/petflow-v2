@@ -1,40 +1,32 @@
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import {
-  ArrowLeft,
-  BookOpenText,
-  CalendarDays,
-  Dog as DogIcon,
-  LogOut,
-  PawPrint,
-  ShieldAlert,
-  ShieldCheck,
-  Syringe,
-  Utensils,
-} from "lucide-react";
+import { ArrowLeft, LogOut, PawPrint } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth-actions";
 import {
-  TutorStaysSection,
-  type TutorHotelStayItem,
-} from "@/components/tutor/tutor-stays-section";
+  TutorPortalClient,
+  type TutorActivePickupNotice,
+  type TutorBathOrderSummary,
+  type TutorCoTutorSummary,
+  type TutorDogCardData,
+  type TutorHotelOrderSummary,
+} from "@/components/tutor/tutor-portal-client";
+import type { TutorHotelStayItem } from "@/components/tutor/tutor-stays-section";
 import { requireAuthContext } from "@/lib/auth-context";
-import {
-  DOG_SIZE_LABELS,
-  MEAL_STATUS_LABELS,
-  STOOL_STATUS_LABELS,
-  WEEKDAY_OPTIONS,
-} from "@/lib/constants";
-import { getSaoPauloTodayDateString } from "@/lib/date";
+import { getSaoPauloDayBounds, getSaoPauloTodayDateString } from "@/lib/date";
 import { getEffectiveMealStatusForToday } from "@/lib/diary-helpers";
 import { formatDisplayGreetingName } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
 
 export default async function TutorPortalPage() {
   const ctx = await requireAuthContext();
 
   const canAccessTutorPortal =
-    ctx.role === "TUTOR" || ctx.isAlsoTutor || (ctx.isSuperAdmin && ctx.isSupportMode);
+    ctx.role === "TUTOR" ||
+    ctx.isAlsoTutor ||
+    (ctx.isSuperAdmin && ctx.isSupportMode);
 
   if (!canAccessTutorPortal || !ctx.tenantId) {
     redirect(ctx.isSuperAdmin ? "/super-admin" : "/dashboard");
@@ -54,7 +46,7 @@ export default async function TutorPortalPage() {
         id: true,
         name: true,
         exemptFromServiceFees: true,
-        isStaffOrPartnerBenefit: true,
+        authorizedPickups: true,
       },
     }),
     prisma.coTutor.findMany({
@@ -70,6 +62,7 @@ export default async function TutorPortalPage() {
             id: true,
             name: true,
             exemptFromServiceFees: true,
+            authorizedPickups: true,
           },
         },
       },
@@ -94,7 +87,14 @@ export default async function TutorPortalPage() {
           include: {
             dog: {
               include: {
-                branch: { select: { name: true } },
+                branch: {
+                  select: {
+                    id: true,
+                    name: true,
+                    latitude: true,
+                    longitude: true,
+                  },
+                },
                 vaccineRecords: {
                   orderBy: { expiresAt: "desc" },
                 },
@@ -109,48 +109,100 @@ export default async function TutorPortalPage() {
   for (const link of dogLinks) {
     uniqueDogsMap.set(link.dog.id, link.dog);
   }
-  const dogs = Array.from(uniqueDogsMap.values());
-  const dogIds = dogs.map((d) => d.id);
-  const todaySP = getSaoPauloTodayDateString();
+  const rawDogs = Array.from(uniqueDogsMap.values());
+  const dogIds = rawDogs.map((d) => d.id);
+  const now = new Date();
+  const todaySP = getSaoPauloTodayDateString(now);
+  const { startOfDay, endOfDay } = getSaoPauloDayBounds(todaySP);
+  const expiringThreshold = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
-  const [hotelStayRows, todayDiaryRows] =
-    dogIds.length > 0
+  const [
+    hotelStayRows,
+    todayDiaryRows,
+    rawPickupNotices,
+    rawRecentBaths,
+    rawRecentHotels,
+    rawCoTutors,
+  ] =
+    tutorIds.length > 0
       ? await Promise.all([
-          prisma.attendance.findMany({
+          dogIds.length > 0
+            ? prisma.attendance.findMany({
+                where: {
+                  tenantId: ctx.tenantId,
+                  dogId: { in: dogIds },
+                  modality: "HOTEL",
+                  status: { in: ["PRESENT", "CHECKED_OUT"] },
+                },
+                include: {
+                  dog: { select: { name: true } },
+                  branch: { select: { name: true } },
+                  _count: { select: { medicationItems: true } },
+                },
+                orderBy: [{ checkInAt: "desc" }, { date: "desc" }],
+                take: 25,
+              })
+            : Promise.resolve([]),
+          dogIds.length > 0
+            ? prisma.attendance.findMany({
+                where: {
+                  tenantId: ctx.tenantId,
+                  dogId: { in: dogIds },
+                  OR: [
+                    {
+                      date: todaySP,
+                      status: { in: ["PRESENT", "CHECKED_OUT"] },
+                    },
+                    {
+                      modality: "HOTEL",
+                      status: "PRESENT",
+                      date: { lt: todaySP },
+                    },
+                  ],
+                },
+                orderBy: [{ checkInAt: "desc" }, { id: "desc" }],
+              })
+            : Promise.resolve([]),
+          prisma.pickupNotice.findMany({
             where: {
               tenantId: ctx.tenantId,
-              dogId: { in: dogIds },
-              modality: "HOTEL",
-              status: { in: ["PRESENT", "CHECKED_OUT"] },
+              tutorId: { in: tutorIds },
+              dismissedAt: null,
+              createdAt: { gte: startOfDay, lte: endOfDay },
+            },
+            orderBy: { createdAt: "desc" },
+          }),
+          prisma.bathAppointment.findMany({
+            where: {
+              tenantId: ctx.tenantId,
+              tutorId: { in: tutorIds },
             },
             include: {
               dog: { select: { name: true } },
-              branch: { select: { name: true } },
-              _count: { select: { medicationItems: true } },
             },
-            orderBy: [{ checkInAt: "desc" }, { date: "desc" }],
-            take: 25,
+            orderBy: [{ scheduledDate: "desc" }, { id: "desc" }],
+            take: 15,
           }),
-          prisma.attendance.findMany({
+          prisma.hotelReservation.findMany({
             where: {
               tenantId: ctx.tenantId,
-              dogId: { in: dogIds },
-              OR: [
-                {
-                  date: todaySP,
-                  status: { in: ["PRESENT", "CHECKED_OUT"] },
-                },
-                {
-                  modality: "HOTEL",
-                  status: "PRESENT",
-                  date: { lt: todaySP },
-                },
-              ],
+              tutorId: { in: tutorIds },
             },
-            orderBy: [{ checkInAt: "desc" }, { id: "desc" }],
+            include: {
+              dog: { select: { name: true } },
+            },
+            orderBy: [{ checkInDate: "desc" }],
+            take: 15,
+          }),
+          prisma.coTutor.findMany({
+            where: {
+              tenantId: ctx.tenantId,
+              tutorId: { in: tutorIds },
+            },
+            orderBy: { name: "asc" },
           }),
         ])
-      : [[], []];
+      : [[], [], [], [], [], []];
 
   const todayDiaryByDogId = new Map<string, (typeof todayDiaryRows)[number]>();
   for (const row of todayDiaryRows) {
@@ -158,6 +210,113 @@ export default async function TutorPortalPage() {
       todayDiaryByDogId.set(row.dogId, row);
     }
   }
+
+  const dogs: TutorDogCardData[] = rawDogs.map((dog) => {
+    const todayDiary = todayDiaryByDogId.get(dog.id);
+    const todayStatus: TutorDogCardData["todayStatus"] = !todayDiary
+      ? "HOME"
+      : todayDiary.status === "PRESENT"
+        ? todayDiary.modality === "HOTEL"
+          ? "HOTEL"
+          : "DAYCARE"
+        : "CHECKED_OUT";
+
+    const todayDiaryMeals = todayDiary
+      ? [
+          todayDiary.breakfastEnabled
+            ? {
+                label: "Café da Manhã",
+                status: getEffectiveMealStatusForToday(
+                  todayDiary,
+                  "breakfast",
+                  todaySP
+                ),
+              }
+            : null,
+          todayDiary.lunchEnabled
+            ? {
+                label: "Almoço",
+                status: getEffectiveMealStatusForToday(
+                  todayDiary,
+                  "lunch",
+                  todaySP
+                ),
+              }
+            : null,
+          todayDiary.dinnerEnabled
+            ? {
+                label: "Jantar",
+                status: getEffectiveMealStatusForToday(
+                  todayDiary,
+                  "dinner",
+                  todaySP
+                ),
+              }
+            : null,
+        ].filter((item): item is { label: string; status: string | null } =>
+          Boolean(item)
+        )
+      : [];
+
+    return {
+      id: dog.id,
+      name: dog.name,
+      breed: dog.breed,
+      size: dog.size,
+      photoUrl: dog.photoUrl,
+      allergies: dog.allergies,
+      feedingInstructions: dog.feedingInstructions,
+      hasBreakfast: dog.hasBreakfast,
+      hasLunch: dog.hasLunch,
+      hasDinner: dog.hasDinner,
+      fixedWeekdays: dog.fixedWeekdays,
+      branchId: dog.branch.id,
+      branchName: dog.branch.name,
+      branchLatitude: dog.branch.latitude,
+      branchLongitude: dog.branch.longitude,
+      todayStatus,
+      todayDiary: todayDiary
+        ? {
+            status: todayDiary.status,
+            meals: todayDiaryMeals,
+            stoolStatus: todayDiary.stoolStatus,
+            behaviors: todayDiary.behaviors,
+            diaryNotes: todayDiary.diaryNotes,
+            photoOfDayUrl: todayDiary.photoOfDayUrl,
+          }
+        : null,
+      vaccines: dog.vaccineRecords.map((v) => ({
+        id: v.id,
+        name: v.name,
+        appliedAt: v.appliedAt.toISOString(),
+        expiresAt: v.expiresAt.toISOString(),
+        verifiedByVet: v.verifiedByVet,
+        status:
+          v.expiresAt < now
+            ? "EXPIRED"
+            : v.expiresAt <= expiringThreshold
+              ? "EXPIRING"
+              : "VALID",
+      })),
+    };
+  });
+
+  const dogNameById = new Map(dogs.map((d) => [d.id, d.name]));
+
+  const activePickupNotices: TutorActivePickupNotice[] = rawPickupNotices.map(
+    (n) => ({
+      id: n.id,
+      dogIds: n.dogIds,
+      dogNames: n.dogIds.map((id) => dogNameById.get(id) ?? "Cão"),
+      estimatedTime: n.estimatedTime,
+      arrivedAtGate: n.arrivedAtGate,
+      arrivedAtGateAt: n.arrivedAtGateAt
+        ? n.arrivedAtGateAt.toISOString()
+        : null,
+      viaGps: n.viaGps,
+      createdAt: n.createdAt.toISOString(),
+    })
+  );
 
   const hotelStays: TutorHotelStayItem[] = hotelStayRows.map((row) => ({
     id: row.id,
@@ -177,8 +336,45 @@ export default async function TutorPortalPage() {
       : null,
   }));
 
+  const recentBaths: TutorBathOrderSummary[] = rawRecentBaths.map((b) => ({
+    id: b.id,
+    dogName: b.dog.name,
+    scheduledDate: b.scheduledDate,
+    scheduledTime: b.scheduledTime,
+    serviceType: b.serviceType,
+    price: Number(b.price),
+    status: b.status,
+  }));
+
+  const recentHotelReservations: TutorHotelOrderSummary[] =
+    rawRecentHotels.map((r) => ({
+      id: r.id,
+      dogName: r.dog.name,
+      checkInDate: r.checkInDate.toISOString(),
+      checkOutDate: r.checkOutDate.toISOString(),
+      dailyRate: Number(r.dailyRate),
+      status: r.status,
+      notes: r.notes,
+    }));
+
+  const coTutors: TutorCoTutorSummary[] = rawCoTutors.map((c) => ({
+    id: c.id,
+    name: c.name,
+    relationship: c.relationship,
+    phone: c.phone,
+    email: c.email,
+  }));
+
   const hasExemptBenefit =
-    ctx.exemptFromServiceFees || Boolean(directTutor?.exemptFromServiceFees);
+    ctx.exemptFromServiceFees ||
+    Boolean(directTutor?.exemptFromServiceFees) ||
+    coTutorLinks.some((c) => c.tutor.exemptFromServiceFees);
+
+  const authorizedPickupsText =
+    directTutor?.authorizedPickups ??
+    coTutorLinks.find((c) => c.tutor.authorizedPickups)?.tutor
+      .authorizedPickups ??
+    null;
 
   return (
     <div className="min-h-screen bg-[#FAF6F0] text-[#3E2723]">
@@ -233,264 +429,18 @@ export default async function TutorPortalPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-5 py-8">
-        {hasExemptBenefit ? (
-          <div className="flex items-center gap-2.5 rounded-2xl border border-[#E6D9C8] bg-[#FFF8E6] px-4 py-3 text-sm font-medium text-[#8A5A00]">
-            <ShieldCheck className="h-4 w-4 shrink-0" />
-            Benefício Sócio/Equipe ativo: seus cães possuem isenção de cobrança (Custo Zero) para Creche, Hotel e Banho.
-          </div>
-        ) : null}
-
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold text-[#3E2723]">
-            Meus Cães ({dogs.length})
-          </h2>
-        </div>
-
-        {dogs.length === 0 ? (
-          <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-8 text-center">
-            <DogIcon className="mx-auto h-10 w-10 text-[#8D6E63]" />
-            <h3 className="mt-3 text-base font-semibold text-[#3E2723]">
-              Nenhum cão vinculado ainda
-            </h3>
-            <p className="mt-1 text-sm text-[#6D4C41]">
-              {isInternalAlsoTutor
-                ? "Acesse 'Cães & Vacinas' no Painel da Creche para cadastrar seus cães e vinculá-los ao seu perfil de tutor."
-                : "Entre em contato com a recepção da creche para vincular seus cães ao seu perfil."}
-            </p>
-          </div>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {dogs.map((dog) => {
-              const weekdayLabels = dog.fixedWeekdays
-                .map(
-                  (d) => WEEKDAY_OPTIONS.find((w) => w.value === d)?.short ?? String(d)
-                )
-                .join(", ");
-
-              const meals = [
-                dog.hasBreakfast ? "Café" : null,
-                dog.hasLunch ? "Almoço" : null,
-                dog.hasDinner ? "Jantar" : null,
-              ].filter(Boolean);
-
-              const todayDiary = todayDiaryByDogId.get(dog.id);
-              const todayDiaryMeals = todayDiary
-                ? [
-                    todayDiary.breakfastEnabled
-                      ? {
-                          label: "Café da Manhã",
-                          status: getEffectiveMealStatusForToday(
-                            todayDiary,
-                            "breakfast",
-                            todaySP
-                          ),
-                        }
-                      : null,
-                    todayDiary.lunchEnabled
-                      ? {
-                          label: "Almoço",
-                          status: getEffectiveMealStatusForToday(
-                            todayDiary,
-                            "lunch",
-                            todaySP
-                          ),
-                        }
-                      : null,
-                    todayDiary.dinnerEnabled
-                      ? {
-                          label: "Jantar",
-                          status: getEffectiveMealStatusForToday(
-                            todayDiary,
-                            "dinner",
-                            todaySP
-                          ),
-                        }
-                      : null,
-                  ].filter(
-                    (item): item is { label: string; status: string | null } =>
-                      Boolean(item)
-                  )
-                : [];
-
-              return (
-                <div
-                  key={dog.id}
-                  className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-5 shadow-xs"
-                >
-                  <div className="flex items-start gap-4">
-                    {dog.photoUrl ? (
-                      <Image
-                        src={dog.photoUrl}
-                        alt={dog.name}
-                        width={64}
-                        height={64}
-                        unoptimized
-                        className="h-16 w-16 shrink-0 rounded-full border border-[#E6D9C8] object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-[#E6D9C8] bg-[#FAF6F0] text-[#7C4A21]">
-                        <DogIcon className="h-7 w-7" />
-                      </div>
-                    )}
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-lg font-semibold text-[#3E2723]">
-                          {dog.name}
-                        </h3>
-                        <span className="rounded-full bg-[#FAF6F0] px-2.5 py-0.5 text-xs font-medium text-[#7C4A21]">
-                          {DOG_SIZE_LABELS[dog.size] ?? dog.size}
-                        </span>
-                      </div>
-                      <p className="text-sm text-[#6D4C41]">
-                        {dog.breed} • {dog.branch.name}
-                      </p>
-                      {weekdayLabels ? (
-                        <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#6D4C41]">
-                          <CalendarDays className="h-3.5 w-3.5 text-[#7C4A21]" />
-                          Dias fixos: {weekdayLabels}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {dog.allergies ? (
-                    <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#FDF3F2] px-3 py-2 text-xs font-medium text-[#8E2A20]">
-                      <ShieldAlert className="h-4 w-4 shrink-0" />
-                      Alergias: {dog.allergies}
-                    </div>
-                  ) : null}
-
-                  <div className="mt-3 rounded-xl bg-[#FAF6F0] p-3 text-xs text-[#6D4C41]">
-                    <p className="flex items-center gap-1.5 font-semibold text-[#3E2723]">
-                      <Utensils className="h-3.5 w-3.5 text-[#7C4A21]" />
-                      Rotina de Refeições:{" "}
-                      {meals.length > 0 ? meals.join(" • ") : "Sem refeições cadastradas"}
-                    </p>
-                    {dog.feedingInstructions ? (
-                      <p className="mt-1">{dog.feedingInstructions}</p>
-                    ) : null}
-                  </div>
-
-                  {todayDiary ? (
-                    <div className="mt-3 space-y-2 rounded-xl border border-[#E6D9C8] bg-[#FAF6F0]/70 p-3 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 font-semibold text-[#7C4A21]">
-                          <BookOpenText className="h-3.5 w-3.5" />
-                          Diário de Hoje
-                        </span>
-                        <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#3E2723] border border-[#E6D9C8]">
-                          {todayDiary.status === "PRESENT"
-                            ? "Na unidade agora"
-                            : "Saída registrada"}
-                        </span>
-                      </div>
-
-                      {todayDiaryMeals.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5">
-                          {todayDiaryMeals.map((m) => (
-                            <span
-                              key={m.label}
-                              className="rounded-lg border border-[#DFD2C0] bg-white px-2.5 py-1 text-[11px] font-medium text-[#3E2723]"
-                            >
-                              <strong>{m.label}:</strong>{" "}
-                              {m.status
-                                ? MEAL_STATUS_LABELS[m.status] ?? m.status
-                                : "Aguardando registro"}
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
-
-                      {todayDiary.stoolStatus ? (
-                        <p className="text-[#3E2723]">
-                          <strong>Fezes:</strong>{" "}
-                          {STOOL_STATUS_LABELS[todayDiary.stoolStatus] ??
-                            todayDiary.stoolStatus}
-                        </p>
-                      ) : null}
-
-                      {todayDiary.behaviors.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {todayDiary.behaviors.map((b) => (
-                            <span
-                              key={b}
-                              className="rounded-full bg-[#EFE6DA] px-2 py-0.5 text-[11px] font-medium text-[#5D3718]"
-                            >
-                              {b}
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
-
-                      {todayDiary.diaryNotes ? (
-                        <p className="rounded-lg bg-white px-2.5 py-1.5 text-[#3E2723] border border-[#EFE6DA]">
-                          {todayDiary.diaryNotes}
-                        </p>
-                      ) : null}
-
-                      {todayDiary.photoOfDayUrl ? (
-                        <div className="overflow-hidden rounded-lg border border-[#E6D9C8] bg-white p-1.5">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={todayDiary.photoOfDayUrl}
-                            alt={`Foto do dia de ${dog.name}`}
-                            className="mx-auto max-h-48 w-auto rounded object-contain"
-                          />
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  <div className="mt-3 border-t border-[#EFE6DA] pt-3">
-                    <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#3E2723]">
-                      <Syringe className="h-3.5 w-3.5 text-[#7C4A21]" />
-                      Carteira de Vacinas ({dog.vaccineRecords.length})
-                    </p>
-                    {dog.vaccineRecords.length === 0 ? (
-                      <p className="text-xs text-[#8D6E63]">
-                        Nenhuma vacina registrada.
-                      </p>
-                    ) : (
-                      <div className="space-y-1">
-                        {dog.vaccineRecords.slice(0, 3).map((v) => {
-                          const isExpired = v.expiresAt < new Date();
-                          return (
-                            <div
-                              key={v.id}
-                              className="flex items-center justify-between text-xs"
-                            >
-                              <span className="font-medium text-[#3E2723]">
-                                {v.name}
-                              </span>
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={
-                                    isExpired ? "text-[#8E2A20]" : "text-[#2E6B24]"
-                                  }
-                                >
-                                  Val.: {v.expiresAt.toLocaleDateString("pt-BR")}
-                                </span>
-                                {v.verifiedByVet ? (
-                                  <span className="rounded bg-[#E6F3EE] px-1.5 py-0.5 text-[10px] font-semibold text-[#1E6B52]">
-                                    Vet OK
-                                  </span>
-                                ) : null}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <TutorStaysSection stays={hotelStays} />
+      <main className="mx-auto max-w-5xl px-5 py-8">
+        <TutorPortalClient
+          todaySP={todaySP}
+          hasExemptBenefit={hasExemptBenefit}
+          dogs={dogs}
+          activePickupNotices={activePickupNotices}
+          hotelStays={hotelStays}
+          recentBaths={recentBaths}
+          recentHotelReservations={recentHotelReservations}
+          coTutors={coTutors}
+          authorizedPickupsText={authorizedPickupsText}
+        />
       </main>
     </div>
   );

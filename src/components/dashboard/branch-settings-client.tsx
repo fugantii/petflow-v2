@@ -2,7 +2,15 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { BellRing, Building2, Clock, Save, Utensils } from "lucide-react";
+import {
+  BellRing,
+  Building2,
+  Clock,
+  Crosshair,
+  MapPin,
+  Save,
+  Utensils,
+} from "lucide-react";
 import { saveBranchAction } from "@/app/actions/team-actions";
 import type { BranchItem } from "@/components/dashboard/team-branch-client";
 
@@ -21,6 +29,17 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
   const [name, setName] = useState(branch.name);
   const [address, setAddress] = useState(branch.address ?? "");
   const [phone, setPhone] = useState(branch.phone ?? "");
+  const [latitude, setLatitude] = useState(
+    branch.latitude !== null && branch.latitude !== undefined
+      ? String(branch.latitude)
+      : ""
+  );
+  const [longitude, setLongitude] = useState(
+    branch.longitude !== null && branch.longitude !== undefined
+      ? String(branch.longitude)
+      : ""
+  );
+  const [geoLoading, setGeoLoading] = useState(false);
   const [closingTime, setClosingTime] = useState(branch.closingTime);
   const [lateFeePerBlock, setLateFeePerBlock] = useState(
     String(branch.lateFeePerBlock)
@@ -40,6 +59,40 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
     String(branch.mealAdminAlertMinutes)
   );
 
+  function handleUseCurrentLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setFeedback({
+        type: "error",
+        text: "Seu navegador não suporta geolocalização.",
+      });
+      return;
+    }
+    setGeoLoading(true);
+    setFeedback(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLatitude(pos.coords.latitude.toFixed(6));
+        setLongitude(pos.coords.longitude.toFixed(6));
+        setGeoLoading(false);
+        setFeedback({
+          type: "success",
+          text: "Coordenadas capturadas! Clique em Salvar Configurações da Filial para confirmar.",
+        });
+      },
+      (err) => {
+        setGeoLoading(false);
+        setFeedback({
+          type: "error",
+          text:
+            err.code === 1
+              ? "Permissão de localização negada pelo navegador."
+              : "Não foi possível obter sua localização atual.",
+        });
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
@@ -50,6 +103,8 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
         name,
         address,
         phone,
+        latitude: latitude.trim() === "" ? null : Number(latitude),
+        longitude: longitude.trim() === "" ? null : Number(longitude),
         closingTime,
         lateFeePerBlock: Number(lateFeePerBlock),
         maxDaycareCapacity: Number(maxDaycareCapacity),
@@ -271,6 +326,55 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
                 className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
               />
               <p className="mt-1 text-xs text-[#8D6E63]">Padrão recomendado: 120 min</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-xs">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="flex items-center gap-2 text-base font-semibold text-[#7C4A21]">
+              <MapPin className="h-4 w-4" />
+              Geolocalização da Portaria (Opcional • LGPD)
+            </h3>
+            <button
+              type="button"
+              onClick={handleUseCurrentLocation}
+              disabled={geoLoading}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3 py-1.5 text-xs font-semibold text-[#7C4A21] transition hover:bg-[#EFE6DA] disabled:opacity-50"
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+              {geoLoading ? "Obtendo GPS..." : "Usar minha localização atual"}
+            </button>
+          </div>
+          <p className="mb-4 text-xs text-[#6D4C41]">
+            Utilizada apenas para confirmar quando o tutor clica em &quot;Cheguei na Portaria&quot; no Portal do Tutor (sem rastreamento em segundo plano).
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Latitude
+              </label>
+              <input
+                type="number"
+                step="any"
+                placeholder="-23.550520"
+                value={latitude}
+                onChange={(e) => setLatitude(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Longitude
+              </label>
+              <input
+                type="number"
+                step="any"
+                placeholder="-46.633308"
+                value={longitude}
+                onChange={(e) => setLongitude(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
             </div>
           </div>
         </div>

@@ -1,0 +1,496 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Bath,
+  BedDouble,
+  Calendar,
+  CheckCircle2,
+  Dog as DogIcon,
+  ShieldCheck,
+  XCircle,
+} from "lucide-react";
+import type { HotelReservationStatus } from "@prisma/client";
+import {
+  approveBathRequestAction,
+  approveHotelReservationAction,
+  rejectBathRequestAction,
+  rejectHotelReservationAction,
+} from "@/app/actions/order-actions";
+import { HOTEL_RESERVATION_STATUS_LABELS } from "@/lib/constants";
+import { formatDateBR, normalizeTimeHHMM } from "@/lib/date";
+
+export interface HotelOrderItem {
+  id: string;
+  dogId: string;
+  dogName: string;
+  dogBreed: string;
+  tutorName: string;
+  tutorPhone: string;
+  exemptFromServiceFees: boolean;
+  checkInDate: string;
+  checkOutDate: string;
+  nightsCount: number;
+  dailyRate: number;
+  status: HotelReservationStatus;
+  notes: string | null;
+}
+
+export interface BathRequestItem {
+  id: string;
+  dogId: string;
+  dogName: string;
+  dogBreed: string;
+  tutorName: string;
+  tutorPhone: string;
+  exemptFromServiceFees: boolean;
+  scheduledDate: string;
+  scheduledTime: string;
+  serviceType: string;
+  coatDetails: string | null;
+  price: number;
+}
+
+interface OrdersClientProps {
+  initialTab: "hotel" | "banhos";
+  hotelReservations: HotelOrderItem[];
+  bathRequests: BathRequestItem[];
+}
+
+const HOTEL_BADGE_CLASS: Record<HotelReservationStatus, string> = {
+  PENDING: "bg-amber-500 text-white",
+  CONFIRMED: "bg-emerald-600 text-white",
+  CHECKED_IN: "bg-[#7C4A21] text-white",
+  COMPLETED: "bg-emerald-100 text-emerald-900",
+  CANCELED: "bg-stone-100 text-stone-600",
+};
+
+function formatCurrencyBR(value: number): string {
+  return value.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+export function OrdersClient({
+  initialTab,
+  hotelReservations,
+  bathRequests,
+}: OrdersClientProps) {
+  const router = useRouter();
+  const [tab, setTab] = useState<"hotel" | "banhos">(initialTab);
+  const [isPending, startTransition] = useTransition();
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const [rateOverrides, setRateOverrides] = useState<Record<string, string>>(
+    () => {
+      const initial: Record<string, string> = {};
+      for (const r of hotelReservations) {
+        if (r.status === "PENDING") {
+          initial[r.id] = r.exemptFromServiceFees
+            ? "0.00"
+            : (r.dailyRate > 0 ? r.dailyRate : 120).toFixed(2);
+        }
+      }
+      return initial;
+    }
+  );
+
+  const [bathEdits, setBathEdits] = useState<
+    Record<string, { time: string; price: string }>
+  >(() => {
+    const initial: Record<string, { time: string; price: string }> = {};
+    for (const b of bathRequests) {
+      initial[b.id] = {
+        time: normalizeTimeHHMM(b.scheduledTime) ?? "10:00",
+        price: b.exemptFromServiceFees
+          ? "0.00"
+          : (b.price > 0 ? b.price : 80).toFixed(2),
+      };
+    }
+    return initial;
+  });
+
+  const pendingHotelCount = hotelReservations.filter(
+    (r) => r.status === "PENDING"
+  ).length;
+
+  function runAction(fn: () => Promise<{ ok: boolean; message: string }>) {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await fn();
+      setFeedback({ type: res.ok ? "success" : "error", text: res.message });
+      if (res.ok) {
+        router.refresh();
+      }
+    });
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-semibold text-[#3E2723]">
+            Central de Pedidos da Creche
+          </h2>
+          <p className="text-sm text-[#6D4C41]">
+            Aprove reservas de Hotel e agendamentos de Banho enviados pelo Portal do Tutor.
+          </p>
+        </div>
+
+        <div className="inline-flex rounded-xl border border-[#DFD2C0] bg-white p-1">
+          <button
+            type="button"
+            onClick={() => setTab("hotel")}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+              tab === "hotel"
+                ? "bg-[#7C4A21] text-white"
+                : "text-[#6D4C41] hover:bg-[#FAF6F0]"
+            }`}
+          >
+            <BedDouble className="h-4 w-4" />
+            Reservas de Hotel
+            {pendingHotelCount > 0 ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  tab === "hotel"
+                    ? "bg-white text-[#7C4A21]"
+                    : "bg-amber-500 text-white"
+                }`}
+              >
+                {pendingHotelCount}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("banhos")}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+              tab === "banhos"
+                ? "bg-[#7C4A21] text-white"
+                : "text-[#6D4C41] hover:bg-[#FAF6F0]"
+            }`}
+          >
+            <Bath className="h-4 w-4" />
+            Solicitações de Banho
+            {bathRequests.length > 0 ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  tab === "banhos"
+                    ? "bg-white text-[#7C4A21]"
+                    : "bg-amber-500 text-white"
+                }`}
+              >
+                {bathRequests.length}
+              </span>
+            ) : null}
+          </button>
+        </div>
+      </div>
+
+      {feedback ? (
+        <div
+          className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-xs font-semibold ${
+            feedback.type === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-red-200 bg-red-50 text-red-900"
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="cursor-pointer underline"
+          >
+            Fechar
+          </button>
+        </div>
+      ) : null}
+
+      {tab === "hotel" ? (
+        <section className="space-y-3">
+          {hotelReservations.length === 0 ? (
+            <div className="rounded-2xl border border-[#E6D9C8] bg-white p-10 text-center">
+              <BedDouble className="mx-auto h-10 w-10 text-[#8D6E63]" />
+              <p className="mt-3 text-base font-semibold text-[#3E2723]">
+                Nenhuma reserva de hotel registrada.
+              </p>
+            </div>
+          ) : (
+            hotelReservations.map((res) => {
+              const rateValue = Number(
+                rateOverrides[res.id] ?? res.dailyRate
+              );
+              const estimatedTotal = res.exemptFromServiceFees
+                ? 0
+                : (Number.isFinite(rateValue) ? rateValue : 0) * res.nightsCount;
+
+              return (
+                <div
+                  key={res.id}
+                  className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 shadow-xs ${
+                    res.status === "PENDING"
+                      ? "border-2 border-amber-400 bg-amber-50/70"
+                      : "border-[#E6D9C8] bg-white"
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <DogIcon className="h-4 w-4 text-[#7C4A21]" />
+                      <h3 className="text-base font-bold text-[#3E2723]">
+                        {res.dogName}
+                      </h3>
+                      <span className="text-xs text-[#6D4C41]">
+                        ({res.dogBreed})
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${HOTEL_BADGE_CLASS[res.status]}`}
+                      >
+                        {HOTEL_RESERVATION_STATUS_LABELS[res.status] ??
+                          res.status}
+                      </span>
+                      {res.exemptFromServiceFees ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF8E6] px-2.5 py-0.5 text-[11px] font-semibold text-[#8A5A00] border border-[#E6D9C8]">
+                          <ShieldCheck className="h-3 w-3" />
+                          Isento (Sócio/Equipe)
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <p className="text-xs font-medium text-[#5D4037]">
+                      Tutor: <strong>{res.tutorName}</strong> ({res.tutorPhone})
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-[#6D4C41]">
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#3E2723]">
+                        <Calendar className="h-3.5 w-3.5 text-[#7C4A21]" />
+                        Check-in: {formatDateBR(res.checkInDate)} → Check-out:{" "}
+                        {formatDateBR(res.checkOutDate)} ({res.nightsCount}{" "}
+                        diária{res.nightsCount === 1 ? "" : "s"})
+                      </span>
+                      <span>
+                        • Estimado:{" "}
+                        <strong className="text-[#7C4A21]">
+                          {formatCurrencyBR(estimatedTotal)}
+                        </strong>{" "}
+                        ({formatCurrencyBR(
+                          res.exemptFromServiceFees
+                            ? 0
+                            : Number.isFinite(rateValue)
+                              ? rateValue
+                              : 0
+                        )}
+                        /dia)
+                      </span>
+                    </div>
+
+                    {res.notes ? (
+                      <p className="rounded-xl bg-[#FAF6F0] px-3 py-1.5 text-xs text-[#5D4037]">
+                        Obs.: {res.notes}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  {res.status === "PENDING" ? (
+                    <div className="flex flex-wrap items-end gap-2.5">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase text-[#6D4C41]">
+                          Diária (R$)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          disabled={res.exemptFromServiceFees}
+                          value={
+                            res.exemptFromServiceFees
+                              ? "0.00"
+                              : rateOverrides[res.id] ?? String(res.dailyRate)
+                          }
+                          onChange={(e) =>
+                            setRateOverrides((prev) => ({
+                              ...prev,
+                              [res.id]: e.target.value,
+                            }))
+                          }
+                          className="w-28 rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs font-semibold text-[#3E2723] disabled:opacity-60"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() =>
+                          runAction(() =>
+                            approveHotelReservationAction({
+                              reservationId: res.id,
+                              dailyRate: res.exemptFromServiceFees
+                                ? 0
+                                : Number(
+                                    rateOverrides[res.id] ?? res.dailyRate
+                                  ),
+                            })
+                          )
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        Aprovar Reserva
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() =>
+                          runAction(() => rejectHotelReservationAction(res.id))
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E5B8B2] bg-white px-3.5 py-2 text-xs font-semibold text-[#8E2A20] hover:bg-[#FDF3F2] disabled:opacity-50"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        Recusar
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+        </section>
+      ) : (
+        <section className="space-y-3">
+          {bathRequests.length === 0 ? (
+            <div className="rounded-2xl border border-[#E6D9C8] bg-white p-10 text-center">
+              <Bath className="mx-auto h-10 w-10 text-[#8D6E63]" />
+              <p className="mt-3 text-base font-semibold text-[#3E2723]">
+                Nenhuma solicitação de banho aguardando aprovação.
+              </p>
+            </div>
+          ) : (
+            bathRequests.map((req) => {
+              const edit = bathEdits[req.id] ?? {
+                time: "10:00",
+                price: req.exemptFromServiceFees ? "0.00" : "80.00",
+              };
+
+              return (
+                <div
+                  key={req.id}
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-amber-400 bg-amber-50/70 p-5 shadow-xs"
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Bath className="h-4 w-4 text-[#7C4A21]" />
+                      <h3 className="text-base font-bold text-[#3E2723]">
+                        {req.dogName}
+                      </h3>
+                      <span className="text-xs text-[#6D4C41]">
+                        ({req.dogBreed})
+                      </span>
+                      <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold text-sky-900">
+                        {req.serviceType}
+                      </span>
+                      {req.exemptFromServiceFees ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF8E6] px-2.5 py-0.5 text-[11px] font-semibold text-[#8A5A00] border border-[#E6D9C8]">
+                          <ShieldCheck className="h-3 w-3" />
+                          Isento (Sócio/Equipe)
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <p className="text-xs font-medium text-[#5D4037]">
+                      Tutor: <strong>{req.tutorName}</strong> ({req.tutorPhone}) •
+                      Data desejada:{" "}
+                      <strong>{formatDateBR(req.scheduledDate)}</strong>
+                    </p>
+
+                    {req.coatDetails ? (
+                      <p className="rounded-xl bg-white px-3 py-1.5 text-xs text-[#5D4037] border border-[#E6D9C8]">
+                        Pelagem / Obs.: {req.coatDetails}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-2.5">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold uppercase text-[#6D4C41]">
+                        Horário *
+                      </label>
+                      <input
+                        type="time"
+                        value={edit.time}
+                        onChange={(e) =>
+                          setBathEdits((prev) => ({
+                            ...prev,
+                            [req.id]: { ...edit, time: e.target.value },
+                          }))
+                        }
+                        className="rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs font-semibold text-[#3E2723]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold uppercase text-[#6D4C41]">
+                        Valor (R$) *
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        disabled={req.exemptFromServiceFees}
+                        value={req.exemptFromServiceFees ? "0.00" : edit.price}
+                        onChange={(e) =>
+                          setBathEdits((prev) => ({
+                            ...prev,
+                            [req.id]: { ...edit, price: e.target.value },
+                          }))
+                        }
+                        className="w-28 rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs font-semibold text-[#3E2723] disabled:opacity-60"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() =>
+                        runAction(() =>
+                          approveBathRequestAction({
+                            bathId: req.id,
+                            scheduledTime: edit.time,
+                            price: req.exemptFromServiceFees
+                              ? 0
+                              : Number(edit.price),
+                          })
+                        )
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      Aprovar & Agendar
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() =>
+                        runAction(() => rejectBathRequestAction(req.id))
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E5B8B2] bg-white px-3.5 py-2 text-xs font-semibold text-[#8E2A20] hover:bg-[#FDF3F2] disabled:opacity-50"
+                    >
+                      <XCircle className="h-4 w-4" />
+                      Recusar
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

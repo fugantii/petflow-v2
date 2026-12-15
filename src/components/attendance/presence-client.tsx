@@ -8,11 +8,13 @@ import {
   BedDouble,
   Calendar,
   CalendarDays,
+  Car,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   Dog as DogIcon,
   FileText,
+  MapPinCheck,
   Pill,
   Plus,
   Sun,
@@ -20,6 +22,7 @@ import {
 } from "lucide-react";
 import type { AttendanceModality, AttendanceStatus } from "@prisma/client";
 import { markAbsentAction } from "@/app/actions/attendance-actions";
+import { dismissPickupNoticeAction } from "@/app/actions/pickup-actions";
 import { CheckinSheetModal } from "@/components/attendance/checkin-sheet-modal";
 import { CheckoutConfirmationModal } from "@/components/attendance/checkout-confirmation-modal";
 import { ATTENDANCE_MODALITY_LABELS } from "@/lib/constants";
@@ -51,6 +54,22 @@ export interface PeriodDaySummary {
   hotelCount: number;
 }
 
+export interface PresencePickupNoticeItem {
+  id: string;
+  tutorName: string;
+  tutorPhone: string;
+  estimatedTime: string | null;
+  arrivedAtGate: boolean;
+  arrivedAtGateAt: string | null;
+  viaGps: boolean;
+  createdAt: string;
+  dogs: {
+    id: string;
+    name: string;
+    presentAttendanceId: string | null;
+  }[];
+}
+
 interface PresenceClientProps {
   selectedDate: string;
   activeView: "daily" | "weekly" | "monthly";
@@ -58,6 +77,7 @@ interface PresenceClientProps {
   maxHotelCapacity: number;
   dailyItems: PresenceItem[];
   periodSummaries: PeriodDaySummary[];
+  activePickupNotices: PresencePickupNoticeItem[];
 }
 
 type DailyFilter = "ALL" | "HOTEL" | "DAYCARE";
@@ -69,6 +89,7 @@ export function PresenceClient({
   maxHotelCapacity,
   dailyItems,
   periodSummaries,
+  activePickupNotices,
 }: PresenceClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -136,6 +157,16 @@ export function PresenceClient({
         date: selectedDate,
         modality: item.modality,
       });
+      if (res.ok) {
+        setFeedback(res.message);
+        router.refresh();
+      }
+    });
+  }
+
+  function handleDismissPickupNotice(noticeId: string) {
+    startTransition(async () => {
+      const res = await dismissPickupNoticeAction(noticeId);
       if (res.ok) {
         setFeedback(res.message);
         router.refresh();
@@ -328,6 +359,104 @@ export function PresenceClient({
           </Link>
         </div>
       </div>
+
+      {/* Banner de Portaria / Avisos de Retirada */}
+      {activePickupNotices.length > 0 ? (
+        <section className="space-y-2.5">
+          {activePickupNotices.map((notice) => {
+            const dogNames =
+              notice.dogs.map((d) => d.name).join(" + ") || "Cão vinculado";
+            const presentDogs = notice.dogs.filter(
+              (d): d is typeof d & { presentAttendanceId: string } =>
+                Boolean(d.presentAttendanceId)
+            );
+
+            return (
+              <div
+                key={notice.id}
+                className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 p-4 shadow-sm ${
+                  notice.arrivedAtGate
+                    ? "border-emerald-500 bg-gradient-to-r from-emerald-50 via-amber-50 to-emerald-50"
+                    : "border-amber-400 bg-gradient-to-r from-sky-50 to-amber-50"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white ${
+                      notice.arrivedAtGate ? "bg-emerald-600" : "bg-sky-600"
+                    }`}
+                  >
+                    {notice.arrivedAtGate ? (
+                      <MapPinCheck className="h-5 w-5" />
+                    ) : (
+                      <Car className="h-5 w-5" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase text-white ${
+                          notice.arrivedAtGate ? "bg-emerald-700" : "bg-sky-700"
+                        }`}
+                      >
+                        {notice.arrivedAtGate
+                          ? "CHEGOU NA PORTARIA"
+                          : "A CAMINHO PARA RETIRAR"}
+                      </span>
+                      {notice.arrivedAtGate && notice.arrivedAtGateAt ? (
+                        <span className="text-xs font-semibold text-emerald-900">
+                          às {formatTimeSP(notice.arrivedAtGateAt)}
+                        </span>
+                      ) : null}
+                      {!notice.arrivedAtGate && notice.estimatedTime ? (
+                        <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                          {notice.estimatedTime}
+                        </span>
+                      ) : null}
+                      {notice.viaGps ? (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                          Confirmado via GPS
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1 text-sm font-bold text-[#3E2723]">
+                      {dogNames}{" "}
+                      <span className="font-normal text-[#6D4C41]">
+                        • Tutor: {notice.tutorName}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {presentDogs.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() =>
+                        setCheckoutAttendanceId(d.presentAttendanceId)
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#653B19]"
+                    >
+                      <ClipboardCheck className="h-3.5 w-3.5" />
+                      Check-out {presentDogs.length > 1 ? d.name : ""}
+                    </button>
+                  ))}
+
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleDismissPickupNotice(notice.id)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0] disabled:opacity-50"
+                  >
+                    Dispensar
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      ) : null}
 
       {/* Cards de Lotação (Hotel vs Creche) */}
       <div className="grid gap-4 sm:grid-cols-2">
