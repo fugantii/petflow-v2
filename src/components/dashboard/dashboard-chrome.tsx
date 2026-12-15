@@ -8,6 +8,7 @@ interface DashboardChromeProps {
   header: React.ReactNode;
   mobileNav: React.ReactNode;
   alertMonitor: React.ReactNode;
+  nescauWidget?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -17,6 +18,7 @@ export function DashboardChrome({
   header,
   mobileNav,
   alertMonitor,
+  nescauWidget,
   children,
 }: DashboardChromeProps) {
   const pathname = usePathname();
@@ -38,6 +40,7 @@ export function DashboardChrome({
         </div>
       </div>
       {alertMonitor}
+      {nescauWidget}
     </div>
   );
 }

@@ -5,15 +5,18 @@ import { usePathname } from "next/navigation";
 import {
   Bath,
   BookOpenText,
+  Bot,
   Briefcase,
   CalendarCheck,
   ClipboardCheck,
+  ClipboardList,
   Dog,
   FileSignature,
   FileText,
   Inbox,
   LayoutDashboard,
   LogIn,
+  MessageSquare,
   Pill,
   Settings,
   ShoppingBag,
@@ -46,6 +49,9 @@ export interface DashboardNavItem {
     | "store"
     | "hr"
     | "payslips"
+    | "messages"
+    | "notes"
+    | "nescau"
     | "team"
     | "settings";
 }
@@ -73,6 +79,9 @@ const ICONS = {
   store: ShoppingBag,
   hr: Briefcase,
   payslips: FileText,
+  messages: MessageSquare,
+  notes: ClipboardList,
+  nescau: Bot,
   team: Users,
   settings: Settings,
 };

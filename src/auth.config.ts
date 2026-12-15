@@ -7,6 +7,7 @@ const PUBLIC_EXACT_ROUTES = new Set([
   "/apresentacao",
   "/privacidade",
   "/termos",
+  "/manifest.webmanifest",
   "/api/health",
 ]);
 

@@ -533,6 +533,54 @@ async function main() {
     },
   });
 
+  // Base de conhecimento inicial da nescAU
+  const nescauSeedItems = [
+    {
+      id: "seed-nescau-horarios",
+      category: "Horários",
+      title: "Horário de funcionamento, entrada e retirada",
+      content:
+        "Funcionamos de segunda a sexta-feira das 07h30 às 19h00. Recomendamos a chegada até 09h30 para aproveitamento das atividades. Após as 19h00, aplica-se taxa de tolerância por bloco configurado na filial.",
+    },
+    {
+      id: "seed-nescau-regras",
+      category: "Regras",
+      title: "Vacinas obrigatórias e política de faltas/reposição",
+      content:
+        "Todos os cães devem estar com V8/V10, Antirrábica, Gripe Canina, vermífugo e antipulgas em dia. Faltas comunicadas com pelo menos 24h de antecedência podem ser repostas dentro do mesmo mês mediante disponibilidade da filial.",
+    },
+    {
+      id: "seed-nescau-adaptacao",
+      category: "Adaptação",
+      title: "Como funciona a avaliação de adaptação",
+      content:
+        "Antes da matrícula fixa ou hospedagem, realizamos um período de adaptação monitorado para avaliar sociabilidade, conforto no pátio e rotina alimentar, com relatório aprovado pela veterinária ou gerência.",
+    },
+  ];
+
+  for (const item of nescauSeedItems) {
+    await prisma.nescauKnowledge.upsert({
+      where: { id: item.id },
+      update: {
+        tenantId: tenant.id,
+        branchId: null,
+        category: item.category,
+        title: item.title,
+        content: item.content,
+        isActive: true,
+      },
+      create: {
+        id: item.id,
+        tenantId: tenant.id,
+        branchId: null,
+        category: item.category,
+        title: item.title,
+        content: item.content,
+        isActive: true,
+      },
+    });
+  }
+
   console.log("Seed HappyDog Homolog concluido com sucesso.");
 }
 

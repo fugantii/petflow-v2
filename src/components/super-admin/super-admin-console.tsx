@@ -16,6 +16,7 @@ import {
   PawPrint,
   Plus,
   Power,
+  Presentation,
   Users,
   X,
 } from "lucide-react";
@@ -224,6 +225,14 @@ export function SuperAdminConsole({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/super-admin/pitch"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#7C4A21] bg-white px-3.5 py-2 text-sm font-semibold text-[#7C4A21] transition hover:bg-[#FAF6F0]"
+            >
+              <Presentation className="h-4 w-4" />
+              Apresentação Comercial (Pitch & Planos)
+            </Link>
+
             <Link
               href="/super-admin/migracao"
               className="inline-flex items-center gap-2 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3.5 py-2 text-sm font-medium text-[#3E2723] transition hover:bg-[#EFE6DA]"

@@ -147,6 +147,7 @@ model Tenant {
   payrollRecords     StaffPayrollRecord[]
   storeProducts      StoreProduct[]
   messages           Message[]
+  nescauKnowledge    NescauKnowledge[]
 }
 
 model Branch {
@@ -191,6 +192,7 @@ model Branch {
   payrollRecords     StaffPayrollRecord[]
   storeProducts      StoreProduct[]
   messages           Message[]
+  nescauKnowledge    NescauKnowledge[]
 
   @@index([tenantId])
 }
@@ -648,4 +650,20 @@ model Message {
   sender User   @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, branchId, createdAt])
+}
+
+model NescauKnowledge {
+  id        String   @id @default(cuid())
+  tenantId  String
+  branchId  String?
+  title     String
+  content   String   @db.Text
+  category  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
 }

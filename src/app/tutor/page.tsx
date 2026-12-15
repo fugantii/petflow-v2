@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, LogOut, PawPrint } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth-actions";
+import { NescauWidget } from "@/components/nescau/nescau-widget";
 import {
   TutorPortalClient,
   type TutorActivePickupNotice,
@@ -14,6 +15,10 @@ import {
   type TutorHotelOrderSummary,
   type TutorLedgerSummary,
 } from "@/components/tutor/tutor-portal-client";
+import type {
+  TutorAnnouncementItem,
+  TutorDirectChatItem,
+} from "@/components/tutor/tutor-messages-section";
 import type { TutorHotelStayItem } from "@/components/tutor/tutor-stays-section";
 import { requireAuthContext } from "@/lib/auth-context";
 import { getSaoPauloDayBounds, getSaoPauloTodayDateString } from "@/lib/date";
@@ -48,6 +53,7 @@ export default async function TutorPortalPage() {
       },
       select: {
         id: true,
+        branchId: true,
         name: true,
         exemptFromServiceFees: true,
         authorizedPickups: true,
@@ -64,6 +70,7 @@ export default async function TutorPortalPage() {
         tutor: {
           select: {
             id: true,
+            branchId: true,
             name: true,
             exemptFromServiceFees: true,
             authorizedPickups: true,
@@ -115,6 +122,13 @@ export default async function TutorPortalPage() {
   }
   const rawDogs = Array.from(uniqueDogsMap.values());
   const dogIds = rawDogs.map((d) => d.id);
+  const tutorBranchIds = Array.from(
+    new Set([
+      ...(directTutor ? [directTutor.branchId] : []),
+      ...coTutorLinks.map((c) => c.tutor.branchId),
+      ...rawDogs.map((d) => d.branchId),
+    ])
+  );
   const now = new Date();
   const todaySP = getSaoPauloTodayDateString(now);
   const { startOfDay, endOfDay } = getSaoPauloDayBounds(todaySP);
@@ -130,6 +144,8 @@ export default async function TutorPortalPage() {
     rawApprovedAdaptations,
     rawContracts,
     rawLedgerEntries,
+    rawAnnouncements,
+    rawDirectMessages,
   ] =
     tutorIds.length > 0
       ? await Promise.all([
@@ -248,8 +264,34 @@ export default async function TutorPortalPage() {
             orderBy: [{ referenceMonth: "desc" }, { createdAt: "desc" }],
             take: 50,
           }),
+          tutorBranchIds.length > 0
+            ? prisma.message.findMany({
+                where: {
+                  tenantId: ctx.tenantId,
+                  branchId: { in: tutorBranchIds },
+                  channel: "ANNOUNCEMENT",
+                },
+                include: {
+                  branch: { select: { name: true } },
+                },
+                orderBy: { createdAt: "desc" },
+                take: 20,
+              })
+            : Promise.resolve([]),
+          prisma.message.findMany({
+            where: {
+              tenantId: ctx.tenantId,
+              channel: "TUTOR_DIRECT",
+              tutorId: { in: tutorIds },
+            },
+            include: {
+              sender: { select: { role: true } },
+            },
+            orderBy: { createdAt: "asc" },
+            take: 150,
+          }),
         ])
-      : [[], [], [], [], [], [], [], [], []];
+      : [[], [], [], [], [], [], [], [], [], [], []];
 
   const todayDiaryByDogId = new Map<string, (typeof todayDiaryRows)[number]>();
   for (const row of todayDiaryRows) {
@@ -451,6 +493,30 @@ export default async function TutorPortalPage() {
     createdAt: l.createdAt.toISOString(),
   }));
 
+  const announcements: TutorAnnouncementItem[] = rawAnnouncements.map((a) => ({
+    id: a.id,
+    branchName: a.branch.name,
+    senderName: a.senderName,
+    content: a.content,
+    attachmentUrl: a.attachmentUrl,
+    createdAt: a.createdAt.toISOString(),
+  }));
+
+  const directMessages: TutorDirectChatItem[] = rawDirectMessages
+    .filter((m) => Boolean(m.tutorId))
+    .map((m) => ({
+      id: m.id,
+      tutorId: m.tutorId as string,
+      senderUserId: m.senderUserId,
+      senderName: m.senderName,
+      isFromStaff: m.sender.role !== "TUTOR",
+      content: m.content,
+      attachmentUrl: m.attachmentUrl,
+      createdAt: m.createdAt.toISOString(),
+    }));
+
+  const defaultTutorId = directTutor?.id ?? tutorIds[0] ?? null;
+
   const hasExemptBenefit =
     ctx.exemptFromServiceFees ||
     Boolean(directTutor?.exemptFromServiceFees) ||
@@ -531,8 +597,31 @@ export default async function TutorPortalPage() {
           contracts={contracts}
           ledgerEntries={ledgerEntries}
           authorizedPickupsText={authorizedPickupsText}
+          currentUserId={ctx.userId}
+          defaultTutorId={defaultTutorId}
+          announcements={announcements}
+          directMessages={directMessages}
         />
       </main>
+
+      <footer className="border-t border-[#E6D9C8] bg-[#FFFFFF] px-5 py-4 text-xs text-[#6D4C41] print:hidden">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+          <span>PetFlow • Plataforma de Gestão & Portal do Tutor</span>
+          <div className="flex items-center gap-4">
+            <Link href="/privacidade" className="hover:text-[#7C4A21] hover:underline">
+              Política de Privacidade (LGPD)
+            </Link>
+            <Link href="/termos" className="hover:text-[#7C4A21] hover:underline">
+              Termos de Uso
+            </Link>
+          </div>
+        </div>
+      </footer>
+
+      <NescauWidget
+        contextMode="tutor"
+        tenantName={ctx.tenant?.name ?? "PetFlow"}
+      />
     </div>
   );
 }

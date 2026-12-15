@@ -41,6 +41,11 @@ import {
   sendOnTheWayNoticeAction,
 } from "@/app/actions/tutor-portal-actions";
 import {
+  TutorMessagesSection,
+  type TutorAnnouncementItem,
+  type TutorDirectChatItem,
+} from "@/components/tutor/tutor-messages-section";
+import {
   TutorStaysSection,
   type TutorHotelStayItem,
 } from "@/components/tutor/tutor-stays-section";
@@ -188,6 +193,10 @@ interface TutorPortalClientProps {
   contracts: TutorContractSummary[];
   ledgerEntries: TutorLedgerSummary[];
   authorizedPickupsText: string | null;
+  currentUserId: string;
+  defaultTutorId: string | null;
+  announcements: TutorAnnouncementItem[];
+  directMessages: TutorDirectChatItem[];
 }
 
 const LEDGER_CATEGORY_LABELS: Record<LedgerCategory, string> = {
@@ -266,6 +275,10 @@ export function TutorPortalClient({
   contracts,
   ledgerEntries,
   authorizedPickupsText,
+  currentUserId,
+  defaultTutorId,
+  announcements,
+  directMessages,
 }: TutorPortalClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -1534,6 +1547,13 @@ export function TutorPortalClient({
           </div>
         </section>
       ) : null}
+
+      <TutorMessagesSection
+        currentUserId={currentUserId}
+        defaultTutorId={defaultTutorId}
+        announcements={announcements}
+        directMessages={directMessages}
+      />
 
       {/* ==================================================================== */}
       {/* MODAL TRANSPARENTE DE PRIVACIDADE (LGPD) — CHEGUEI NA PORTARIA       */}

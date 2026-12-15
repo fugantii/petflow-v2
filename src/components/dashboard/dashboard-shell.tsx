@@ -17,6 +17,7 @@ import {
   type DashboardNavItem,
 } from "@/components/dashboard/dashboard-nav";
 import { MedicationAndMealAlertMonitor } from "@/components/dashboard/medication-and-meal-alert-monitor";
+import { NescauWidget } from "@/components/nescau/nescau-widget";
 import type { AuthContext } from "@/lib/auth-context";
 import {
   JOB_ROLE_LABELS,
@@ -172,6 +173,16 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
     ...(ctx.role !== "TUTOR"
       ? [
           {
+            href: "/dashboard/mensagens",
+            label: "Mensagens",
+            iconKey: "messages" as const,
+          },
+          {
+            href: "/dashboard/recados",
+            label: "Recados da Gestão",
+            iconKey: "notes" as const,
+          },
+          {
             href: "/dashboard/holerites",
             label: "Meus Holerites",
             iconKey: "payslips" as const,
@@ -180,6 +191,11 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
       : []),
     ...(canManage
       ? [
+          {
+            href: "/dashboard/nescau",
+            label: "Treinamento (nescAU)",
+            iconKey: "nescau" as const,
+          },
           {
             href: "/dashboard/equipe",
             label: "Equipe & Filiais",
@@ -339,6 +355,14 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
       <MedicationAndMealAlertMonitor branchId={ctx.branchId} />
     ) : null;
 
+  const nescauWidget =
+    ctx.tenantId && ctx.role !== "TUTOR" ? (
+      <NescauWidget
+        contextMode="dashboard"
+        tenantName={ctx.tenant?.name ?? "PetFlow"}
+      />
+    ) : null;
+
   return (
     <DashboardChrome
       supportBanner={supportBanner}
@@ -346,6 +370,7 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
       header={header}
       mobileNav={mobileNav}
       alertMonitor={alertMonitor}
+      nescauWidget={nescauWidget}
     >
       {children}
     </DashboardChrome>
