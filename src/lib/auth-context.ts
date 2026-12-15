@@ -32,6 +32,7 @@ export interface AuthContext {
   jobRoles: string[];
   isAlsoTutor: boolean;
   exemptFromServiceFees: boolean;
+  lgpdAcceptedAt: Date | null;
   isSuperAdmin: boolean;
   isSupportMode: boolean;
   tenantId: string | null;
@@ -66,6 +67,7 @@ export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
       allowedBranchIds: true,
       isAlsoTutor: true,
       exemptFromServiceFees: true,
+      lgpdAcceptedAt: true,
       isActive: true,
     },
   });
@@ -105,6 +107,7 @@ export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
       jobRoles: user.jobRoles,
       isAlsoTutor: user.isAlsoTutor,
       exemptFromServiceFees: user.exemptFromServiceFees,
+      lgpdAcceptedAt: user.lgpdAcceptedAt,
       isSuperAdmin,
       isSupportMode: false,
       tenantId: null,
@@ -144,7 +147,9 @@ export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
 
   const allowedBranches =
     !isSuperAdmin && user.allowedBranchIds.length > 0
-      ? allBranches.filter((b) => user.allowedBranchIds.includes(b.id))
+      ? user.allowedBranchIds
+          .map((id) => allBranches.find((b) => b.id === id))
+          .filter((b): b is AuthBranchSummary => Boolean(b))
       : allBranches;
 
   const cookieBranchId =
@@ -165,6 +170,7 @@ export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
     jobRoles: user.jobRoles,
     isAlsoTutor: user.isAlsoTutor,
     exemptFromServiceFees: user.exemptFromServiceFees,
+    lgpdAcceptedAt: user.lgpdAcceptedAt,
     isSuperAdmin,
     isSupportMode,
     tenantId: tenant.id,

@@ -2,8 +2,13 @@ import bcrypt from "bcryptjs";
 import {
   AttendanceModality,
   AttendanceStatus,
+  BathStatus,
+  ContractStatus,
+  ContractType,
   DogSize,
   HotelReservationStatus,
+  MedicationFormType,
+  MessageChannel,
   PlanType,
   PrismaClient,
   UserRole,
@@ -11,12 +16,79 @@ import {
 
 const prisma = new PrismaClient();
 
+function getSaoPauloToday(baseDate = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(baseDate);
+}
+
+function spDateTime(dateStr: string, timeStr: string): Date {
+  return new Date(`${dateStr}T${timeStr}:00-03:00`);
+}
+
+function buildDemoContractHtml(params: {
+  tutorName: string;
+  tutorEmail: string;
+  tutorPhone: string;
+  branchName: string;
+  dogs: { name: string; breed: string; fixedWeekdays: number[] }[];
+  monthlyAmount: number;
+  todayStr: string;
+}) {
+  const weekdayNames: Record<number, string> = {
+    1: "Seg",
+    2: "Ter",
+    3: "Qua",
+    4: "Qui",
+    5: "Sex",
+  };
+  const rows = params.dogs
+    .map((d, idx) => {
+      const freq = `${d.fixedWeekdays.length}x/sem (${d.fixedWeekdays
+        .map((w) => weekdayNames[w] ?? String(w))
+        .join(", ")})`;
+      const discountLabel = idx === 0 ? "Integral (1º cão)" : "10% Desconto Irmãos";
+      return `<tr>
+        <td style="padding:8px;border:1px solid #E6D9C8;"><strong>${d.name}</strong> (${d.breed})</td>
+        <td style="padding:8px;border:1px solid #E6D9C8;">${freq}</td>
+        <td style="padding:8px;border:1px solid #E6D9C8;">${discountLabel}</td>
+      </tr>`;
+    })
+    .join("");
+
+  return `<div style="font-family:Arial,sans-serif;color:#3E2723;font-size:14px;line-height:1.5;">
+    <h3 style="margin:0 0 6px 0;color:#7C4A21;">Contrato de Prestação de Serviços — HappyDog Homolog (${params.branchName})</h3>
+    <p style="margin:0 0 12px 0;font-size:12px;color:#6D4C41;">Emitido em ${params.todayStr.split("-").reverse().join("/")}</p>
+    <p><strong>Contratante:</strong> ${params.tutorName} • ${params.tutorEmail} • ${params.tutorPhone}</p>
+    <table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;">
+      <thead>
+        <tr style="background:#FAF6F0;text-align:left;">
+          <th style="padding:8px;border:1px solid #E6D9C8;">Cão</th>
+          <th style="padding:8px;border:1px solid #E6D9C8;">Frequência</th>
+          <th style="padding:8px;border:1px solid #E6D9C8;">Regra</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <p><strong>Valor Mensal Total:</strong> R$ ${params.monthlyAmount.toFixed(2).replace(".", ",")}</p>
+    <p style="font-size:12px;color:#6D4C41;">Fechamento às 19h00 com tolerância de 10 minutos, conforme política operacional e LGPD da PetFlow.</p>
+  </div>`;
+}
+
 async function main() {
+  const now = new Date();
+  const todaySP = getSaoPauloToday(now);
+  const tomorrowDate = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const inThreeDaysDate = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+
   const superAdminHash = await bcrypt.hash("PetFlow@2026", 10);
-  const staffDefaultHash = await bcrypt.hash("HappyDog@2026", 10);
+  const staffDefaultHash = await bcrypt.hash("Happy@2026", 10);
   const tutorDefaultHash = await bcrypt.hash("Tutor@2026", 10);
 
-  // 1. Super-Admin global (tenantId = null)
+  // 1. Preservar Super-Admin global (tenantId = null)
   await prisma.user.upsert({
     where: { email: "admin@petflow.com.br" },
     update: {
@@ -27,6 +99,8 @@ async function main() {
       tenantId: null,
       allowedBranchIds: [],
       isActive: true,
+      lgpdAcceptedAt: now,
+      lgpdAcceptedIp: "127.0.0.1",
     },
     create: {
       id: "seed-user-super-admin",
@@ -38,15 +112,53 @@ async function main() {
       jobRoles: ["ADMIN"],
       allowedBranchIds: [],
       isActive: true,
+      lgpdAcceptedAt: now,
+      lgpdAcceptedIp: "127.0.0.1",
     },
   });
 
-  // 2. Tenant HappyDog Homolog
+  // 2. Limpeza segura e exclusiva do tenant HappyDog Homolog (preservando outros tenants)
+  const existingHappyDog = await prisma.tenant.findUnique({
+    where: { slug: "happydog-homolog" },
+    select: { id: true },
+  });
+
+  if (existingHappyDog) {
+    const tid = existingHappyDog.id;
+    await prisma.$transaction(async (tx) => {
+      await tx.stayMedicationDoseLog.deleteMany({ where: { tenantId: tid } });
+      await tx.stayMedicationItem.deleteMany({ where: { tenantId: tid } });
+      await tx.attendance.deleteMany({ where: { tenantId: tid } });
+      await tx.bathAppointment.deleteMany({ where: { tenantId: tid } });
+      await tx.hotelReservation.deleteMany({ where: { tenantId: tid } });
+      await tx.pickupNotice.deleteMany({ where: { tenantId: tid } });
+      await tx.contract.deleteMany({ where: { tenantId: tid } });
+      await tx.ledgerEntry.deleteMany({ where: { tenantId: tid } });
+      await tx.expenseEntry.deleteMany({ where: { tenantId: tid } });
+      await tx.staffPayrollRecord.deleteMany({ where: { tenantId: tid } });
+      await tx.storeProduct.deleteMany({ where: { tenantId: tid } });
+      await tx.message.deleteMany({ where: { tenantId: tid } });
+      await tx.nescauKnowledge.deleteMany({ where: { tenantId: tid } });
+      await tx.vaccineRecord.deleteMany({ where: { tenantId: tid } });
+      await tx.dogTutorLink.deleteMany({ where: { tenantId: tid } });
+      await tx.coTutor.deleteMany({ where: { tenantId: tid } });
+      await tx.dog.deleteMany({ where: { tenantId: tid } });
+      await tx.tutor.deleteMany({ where: { tenantId: tid } });
+      await tx.passwordResetToken.deleteMany({
+        where: { user: { tenantId: tid } },
+      });
+      await tx.user.deleteMany({ where: { tenantId: tid } });
+      await tx.branch.deleteMany({ where: { tenantId: tid } });
+    });
+  }
+
+  // 3. Tenant HappyDog Homolog
   const tenant = await prisma.tenant.upsert({
     where: { slug: "happydog-homolog" },
     update: {
       name: "HappyDog Homolog",
-      plan: PlanType.PRO,
+      logoUrl: "/images/happydog-logo.png",
+      plan: PlanType.ENTERPRISE,
       activeModules: [
         "DAYCARE",
         "HOTEL",
@@ -62,7 +174,8 @@ async function main() {
       id: "seed-tenant-happydog",
       name: "HappyDog Homolog",
       slug: "happydog-homolog",
-      plan: PlanType.PRO,
+      logoUrl: "/images/happydog-logo.png",
+      plan: PlanType.ENTERPRISE,
       activeModules: [
         "DAYCARE",
         "HOTEL",
@@ -76,26 +189,21 @@ async function main() {
     },
   });
 
-  // 3. Filiais HappyDog (Paulo Franco) e HappyDoguinhos (Camândulas)
-  const branchPauloFranco = await prisma.branch.upsert({
-    where: { id: "seed-branch-paulo-franco" },
-    update: {
-      tenantId: tenant.id,
-      name: "HappyDog (Paulo Franco)",
-      address: "Rua Paulo Franco, São Paulo - SP",
-      closingTime: "19:00",
-      breakfastTime: "08:30",
-      lunchTime: "12:00",
-      dinnerTime: "18:00",
-      maxDaycareCapacity: 35,
-      maxHotelCapacity: 18,
-    },
-    create: {
+  // 4. Duas Filiais com Coordenadas Reais & Regras de Portaria
+  const pauloFranco = await prisma.branch.create({
+    data: {
       id: "seed-branch-paulo-franco",
       tenantId: tenant.id,
       name: "HappyDog (Paulo Franco)",
-      address: "Rua Paulo Franco, São Paulo - SP",
+      address: "Rua Paulo Franco, Vila Leopoldina, São Paulo - SP",
+      phone: "(11) 3641-2020",
+      latitude: -23.52762,
+      longitude: -46.73178,
+      geofenceRadiusMeters: 200,
       closingTime: "19:00",
+      lateFeeToleranceMinutes: 10,
+      lateFeePerBlock: 25,
+      lateFeeBlockMinutes: 30,
       breakfastTime: "08:30",
       lunchTime: "12:00",
       dinnerTime: "18:00",
@@ -104,25 +212,20 @@ async function main() {
     },
   });
 
-  const branchCamandulas = await prisma.branch.upsert({
-    where: { id: "seed-branch-camandulas" },
-    update: {
-      tenantId: tenant.id,
-      name: "HappyDoguinhos (Camândulas)",
-      address: "Rua Camândulas, São Paulo - SP",
-      closingTime: "19:00",
-      breakfastTime: "08:30",
-      lunchTime: "12:00",
-      dinnerTime: "18:00",
-      maxDaycareCapacity: 25,
-      maxHotelCapacity: 12,
-    },
-    create: {
+  const camandulas = await prisma.branch.create({
+    data: {
       id: "seed-branch-camandulas",
       tenantId: tenant.id,
       name: "HappyDoguinhos (Camândulas)",
-      address: "Rua Camândulas, São Paulo - SP",
+      address: "Rua Camândulas, Vila Leopoldina, São Paulo - SP",
+      phone: "(11) 3641-3030",
+      latitude: -23.52418,
+      longitude: -46.72535,
+      geofenceRadiusMeters: 200,
       closingTime: "19:00",
+      lateFeeToleranceMinutes: 10,
+      lateFeePerBlock: 25,
+      lateFeeBlockMinutes: 30,
       breakfastTime: "08:30",
       lunchTime: "12:00",
       dinnerTime: "18:00",
@@ -131,457 +234,920 @@ async function main() {
     },
   });
 
-  const bothBranchIds = [branchPauloFranco.id, branchCamandulas.id];
-
-  // 4. Sócias (Teila, Dany, Dra. Camila) e Funcionários (Lucas, Carla)
-  const staffSeed = [
-    {
-      id: "seed-user-teila",
-      name: "Teila",
-      email: "teila@happydog.com.br",
-      role: UserRole.TENANT_ADMIN,
-      jobRoles: ["ADMIN", "MANAGER"],
-      allowedBranchIds: bothBranchIds,
-    },
+  // 5. 6 Usuários Internos — Senha padrão: Happy@2026
+  const staffDefinitions = [
     {
       id: "seed-user-dany",
       name: "Dany",
-      email: "dany@happydog.com.br",
+      email: "dany@happydog-homolog.com.br",
       role: UserRole.TENANT_ADMIN,
-      jobRoles: ["ADMIN", "MANAGER"],
-      allowedBranchIds: bothBranchIds,
+      jobRoles: ["ADMIN"],
+      allowedBranchIds: [pauloFranco.id, camandulas.id],
+    },
+    {
+      id: "seed-user-teila",
+      name: "Teila",
+      email: "teila@happydog-homolog.com.br",
+      role: UserRole.TENANT_ADMIN,
+      jobRoles: ["ADMIN"],
+      allowedBranchIds: [camandulas.id, pauloFranco.id],
     },
     {
       id: "seed-user-camila",
       name: "Dra. Camila",
-      email: "camila@happydog.com.br",
+      email: "camila.vet@happydog-homolog.com.br",
       role: UserRole.TENANT_ADMIN,
       jobRoles: ["ADMIN", "VET"],
-      allowedBranchIds: bothBranchIds,
+      allowedBranchIds: [pauloFranco.id, camandulas.id],
     },
     {
-      id: "seed-user-lucas",
-      name: "Lucas",
-      email: "lucas@happydog.com.br",
+      id: "seed-user-monitor",
+      name: "Lucas (Monitor)",
+      email: "monitor@happydog-homolog.com.br",
       role: UserRole.STAFF,
       jobRoles: ["MONITOR"],
-      allowedBranchIds: [branchPauloFranco.id],
+      allowedBranchIds: [pauloFranco.id, camandulas.id],
     },
     {
-      id: "seed-user-carla",
-      name: "Carla",
-      email: "carla@happydog.com.br",
+      id: "seed-user-banho",
+      name: "Carla (Banho)",
+      email: "banho@happydog-homolog.com.br",
       role: UserRole.STAFF,
       jobRoles: ["BATHER"],
-      allowedBranchIds: [branchCamandulas.id],
+      allowedBranchIds: [pauloFranco.id, camandulas.id],
+    },
+    {
+      id: "seed-user-tv-patio",
+      name: "TV Pátio HappyDog",
+      email: "tv.patio@happydog-homolog.com.br",
+      role: UserRole.STAFF,
+      jobRoles: ["MONITOR"],
+      allowedBranchIds: [pauloFranco.id, camandulas.id],
     },
   ];
 
-  for (const member of staffSeed) {
-    await prisma.user.upsert({
-      where: { email: member.email },
-      update: {
+  const createdStaffByEmail = new Map<string, { id: string; name: string }>();
+
+  for (const s of staffDefinitions) {
+    const user = await prisma.user.create({
+      data: {
+        id: s.id,
         tenantId: tenant.id,
-        name: member.name,
+        name: s.name,
+        email: s.email,
         passwordHash: staffDefaultHash,
-        role: member.role,
-        jobRoles: member.jobRoles,
-        allowedBranchIds: member.allowedBranchIds,
+        role: s.role,
+        jobRoles: s.jobRoles,
+        allowedBranchIds: s.allowedBranchIds,
         isActive: true,
-      },
-      create: {
-        id: member.id,
-        tenantId: tenant.id,
-        name: member.name,
-        email: member.email,
-        passwordHash: staffDefaultHash,
-        role: member.role,
-        jobRoles: member.jobRoles,
-        allowedBranchIds: member.allowedBranchIds,
-        isActive: true,
+        lgpdAcceptedAt: now,
+        lgpdAcceptedIp: "187.12.44.10",
       },
     });
+    createdStaffByEmail.set(s.email, { id: user.id, name: user.name });
   }
 
-  // 5. 4 Tutores com cães de exemplo
-  const tutorConfigs = [
+  // 6. 10 Tutores (Tutor@2026) & 20 Cães
+  interface SeedDogSpec {
+    id: string;
+    name: string;
+    breed: string;
+    size: DogSize;
+    fixedWeekdays: number[];
+    hasBreakfast?: boolean;
+    hasLunch?: boolean;
+    hasDinner?: boolean;
+    allergies?: string;
+    feedingInstructions?: string;
+  }
+
+  interface SeedTutorSpec {
+    userId: string;
+    tutorId: string;
+    name: string;
+    email: string;
+    phone: string;
+    cpf: string;
+    branch: typeof pauloFranco;
+    hasSignedContract: boolean;
+    lgpdAcceptedAt: Date | null;
+    dogs: SeedDogSpec[];
+  }
+
+  const tutorSpecs: SeedTutorSpec[] = [
+    // Tutores 01–04 (Paulo Franco, COM contrato SIGNED)
     {
-      userId: "seed-user-tutor-1",
-      tutorId: "seed-tutor-1",
-      branchId: branchPauloFranco.id,
+      userId: "seed-user-tutor01",
+      tutorId: "seed-tutor-01",
       name: "Mariana Costa",
-      email: "mariana.costa@exemplo.com.br",
-      phone: "(11) 99111-1001",
-    },
-    {
-      userId: "seed-user-tutor-2",
-      tutorId: "seed-tutor-2",
-      branchId: branchPauloFranco.id,
-      name: "Rafael Almeida",
-      email: "rafael.almeida@exemplo.com.br",
-      phone: "(11) 99222-2002",
-    },
-    {
-      userId: "seed-user-tutor-3",
-      tutorId: "seed-tutor-3",
-      branchId: branchPauloFranco.id,
-      name: "Juliana Ferreira",
-      email: "juliana.ferreira@exemplo.com.br",
-      phone: "(11) 99333-3003",
-    },
-    {
-      userId: "seed-user-tutor-4",
-      tutorId: "seed-tutor-4",
-      branchId: branchCamandulas.id,
-      name: "Bruno Oliveira",
-      email: "bruno.oliveira@exemplo.com.br",
-      phone: "(11) 99444-4004",
-    },
-  ];
-
-  for (const t of tutorConfigs) {
-    const tutorUser = await prisma.user.upsert({
-      where: { email: t.email },
-      update: {
-        tenantId: tenant.id,
-        name: t.name,
-        passwordHash: tutorDefaultHash,
-        phone: t.phone,
-        role: UserRole.TUTOR,
-        jobRoles: [],
-        allowedBranchIds: [t.branchId],
-        isActive: true,
-      },
-      create: {
-        id: t.userId,
-        tenantId: tenant.id,
-        name: t.name,
-        email: t.email,
-        passwordHash: tutorDefaultHash,
-        phone: t.phone,
-        role: UserRole.TUTOR,
-        jobRoles: [],
-        allowedBranchIds: [t.branchId],
-        isActive: true,
-      },
-    });
-
-    await prisma.tutor.upsert({
-      where: { id: t.tutorId },
-      update: {
-        tenantId: tenant.id,
-        branchId: t.branchId,
-        userId: tutorUser.id,
-        name: t.name,
-        email: t.email,
-        phone: t.phone,
-      },
-      create: {
-        id: t.tutorId,
-        tenantId: tenant.id,
-        branchId: t.branchId,
-        userId: tutorUser.id,
-        name: t.name,
-        email: t.email,
-        phone: t.phone,
-      },
-    });
-  }
-
-  // Cães: Pipoca & Paçoca (irmãos), Amora (Hotel), Thor (Creche), Mel (Camândulas)
-  const dogsSeed = [
-    {
-      id: "seed-dog-pipoca",
-      branchId: branchPauloFranco.id,
-      tutorId: "seed-tutor-1",
-      name: "Pipoca",
-      breed: "Spitz Alemão",
-      size: DogSize.SMALL,
-      hasBreakfast: true,
-      hasLunch: true,
-      hasDinner: false,
-      fixedWeekdays: [1, 3, 5],
-      feedingInstructions: "Ração super premium grãos pequenos (80g).",
-    },
-    {
-      id: "seed-dog-pacoca",
-      branchId: branchPauloFranco.id,
-      tutorId: "seed-tutor-1",
-      name: "Paçoca",
-      breed: "Dachshund",
-      size: DogSize.SMALL,
-      hasBreakfast: true,
-      hasLunch: true,
-      hasDinner: false,
-      fixedWeekdays: [1, 3, 5],
-      feedingInstructions: "Comer separado da Pipoca para controlar ritmo.",
-    },
-    {
-      id: "seed-dog-amora",
-      branchId: branchPauloFranco.id,
-      tutorId: "seed-tutor-2",
-      name: "Amora",
-      breed: "Golden Retriever",
-      size: DogSize.LARGE,
-      hasBreakfast: true,
-      hasLunch: true,
-      hasDinner: true,
-      fixedWeekdays: [],
-      feedingInstructions: "Dieta normal, 200g por refeição.",
-    },
-    {
-      id: "seed-dog-thor",
-      branchId: branchPauloFranco.id,
-      tutorId: "seed-tutor-3",
-      name: "Thor",
-      breed: "Bulldog Francês",
-      size: DogSize.MEDIUM,
-      hasBreakfast: false,
-      hasLunch: true,
-      hasDinner: false,
-      fixedWeekdays: [2, 4],
-      allergies: "Frango",
-      feedingInstructions: "Somente ração hipoalergênica de salmão.",
-    },
-    {
-      id: "seed-dog-mel",
-      branchId: branchCamandulas.id,
-      tutorId: "seed-tutor-4",
-      name: "Mel",
-      breed: "Poodle Toy",
-      size: DogSize.SMALL,
-      hasBreakfast: false,
-      hasLunch: true,
-      hasDinner: false,
-      fixedWeekdays: [1, 2, 4, 5],
-      feedingInstructions: "Água fresca sempre disponível.",
-    },
-  ];
-
-  for (const d of dogsSeed) {
-    await prisma.dog.upsert({
-      where: { id: d.id },
-      update: {
-        tenantId: tenant.id,
-        branchId: d.branchId,
-        name: d.name,
-        breed: d.breed,
-        size: d.size,
-        hasBreakfast: d.hasBreakfast,
-        hasLunch: d.hasLunch,
-        hasDinner: d.hasDinner,
-        fixedWeekdays: d.fixedWeekdays,
-        allergies: d.allergies ?? null,
-        feedingInstructions: d.feedingInstructions ?? null,
-        isActive: true,
-      },
-      create: {
-        id: d.id,
-        tenantId: tenant.id,
-        branchId: d.branchId,
-        name: d.name,
-        breed: d.breed,
-        size: d.size,
-        hasBreakfast: d.hasBreakfast,
-        hasLunch: d.hasLunch,
-        hasDinner: d.hasDinner,
-        fixedWeekdays: d.fixedWeekdays,
-        allergies: d.allergies ?? null,
-        feedingInstructions: d.feedingInstructions ?? null,
-        isActive: true,
-      },
-    });
-
-    await prisma.dogTutorLink.upsert({
-      where: {
-        dogId_tutorId: {
-          dogId: d.id,
-          tutorId: d.tutorId,
+      email: "tutor01@happydog-homolog.com.br",
+      phone: "(11) 99101-0001",
+      cpf: "111.222.333-01",
+      branch: pauloFranco,
+      hasSignedContract: true,
+      lgpdAcceptedAt: now,
+      dogs: [
+        {
+          id: "seed-dog-pipoca",
+          name: "Pipoca",
+          breed: "SRD",
+          size: DogSize.MEDIUM,
+          fixedWeekdays: [1, 3, 5],
+          hasBreakfast: false,
+          hasLunch: true,
+          hasDinner: false,
+          feedingInstructions: "Ração super premium (120g no almoço).",
         },
-      },
-      update: {
+        {
+          id: "seed-dog-pacoca",
+          name: "Paçoca",
+          breed: "Beagle",
+          size: DogSize.MEDIUM,
+          fixedWeekdays: [1, 3, 5],
+          hasBreakfast: false,
+          hasLunch: true,
+          hasDinner: false,
+          feedingInstructions: "Comer em comedouro lento.",
+        },
+      ],
+    },
+    {
+      userId: "seed-user-tutor02",
+      tutorId: "seed-tutor-02",
+      name: "Rafael Almeida",
+      email: "tutor02@happydog-homolog.com.br",
+      phone: "(11) 99102-0002",
+      cpf: "111.222.333-02",
+      branch: pauloFranco,
+      hasSignedContract: true,
+      lgpdAcceptedAt: now,
+      dogs: [
+        {
+          id: "seed-dog-thor",
+          name: "Thor",
+          breed: "Golden Retriever",
+          size: DogSize.LARGE,
+          fixedWeekdays: [1, 2, 3, 4, 5],
+          hasBreakfast: true,
+          hasLunch: true,
+          hasDinner: false,
+          allergies: "Frango",
+          feedingInstructions: "Ração de salmão (220g) + Apoquel conforme receita.",
+        },
+        {
+          id: "seed-dog-maya",
+          name: "Maya",
+          breed: "Border Collie",
+          size: DogSize.LARGE,
+          fixedWeekdays: [1, 2, 3, 4, 5],
+          hasBreakfast: false,
+          hasLunch: true,
+          hasDinner: false,
+          feedingInstructions: "200g no almoço após descanso.",
+        },
+      ],
+    },
+    {
+      userId: "seed-user-tutor03",
+      tutorId: "seed-tutor-03",
+      name: "Juliana Ferreira",
+      email: "tutor03@happydog-homolog.com.br",
+      phone: "(11) 99103-0003",
+      cpf: "111.222.333-03",
+      branch: pauloFranco,
+      hasSignedContract: true,
+      lgpdAcceptedAt: now,
+      dogs: [
+        {
+          id: "seed-dog-amora",
+          name: "Amora",
+          breed: "Shih-Tzu",
+          size: DogSize.SMALL,
+          fixedWeekdays: [2, 4],
+          hasBreakfast: true,
+          hasLunch: true,
+          hasDinner: true,
+          feedingInstructions: "80g por refeição; gosta de água fresca.",
+        },
+        {
+          id: "seed-dog-bolinha",
+          name: "Bolinha",
+          breed: "Pug",
+          size: DogSize.SMALL,
+          fixedWeekdays: [2, 4],
+          hasBreakfast: false,
+          hasLunch: true,
+          hasDinner: false,
+          feedingInstructions: "Evitar calor intenso após as refeições.",
+        },
+      ],
+    },
+    {
+      userId: "seed-user-tutor04",
+      tutorId: "seed-tutor-04",
+      name: "Fernanda Ribeiro",
+      email: "tutor04@happydog-homolog.com.br",
+      phone: "(11) 99104-0004",
+      cpf: "111.222.333-04",
+      branch: pauloFranco,
+      hasSignedContract: true,
+      lgpdAcceptedAt: now,
+      dogs: [
+        {
+          id: "seed-dog-mel",
+          name: "Mel",
+          breed: "Lhasa Apso",
+          size: DogSize.SMALL,
+          fixedWeekdays: [1, 2, 4],
+          hasBreakfast: false,
+          hasLunch: true,
+          hasDinner: false,
+        },
+        {
+          id: "seed-dog-luke",
+          name: "Luke",
+          breed: "Spitz Alemão",
+          size: DogSize.SMALL,
+          fixedWeekdays: [1, 2, 4],
+          hasBreakfast: false,
+          hasLunch: true,
+          hasDinner: false,
+        },
+      ],
+    },
+    // Tutores 05–06 (Camândulas, COM contrato SIGNED)
+    {
+      userId: "seed-user-tutor05",
+      tutorId: "seed-tutor-05",
+      name: "Bruno Oliveira",
+      email: "tutor05@happydog-homolog.com.br",
+      phone: "(11) 99105-0005",
+      cpf: "111.222.333-05",
+      branch: camandulas,
+      hasSignedContract: true,
+      lgpdAcceptedAt: now,
+      dogs: [
+        {
+          id: "seed-dog-fred",
+          name: "Fred",
+          breed: "Dachshund",
+          size: DogSize.SMALL,
+          fixedWeekdays: [1, 3, 5],
+          hasBreakfast: false,
+          hasLunch: true,
+          hasDinner: false,
+        },
+        {
+          id: "seed-dog-luna",
+          name: "Luna",
+          breed: "Yorkshire",
+          size: DogSize.SMALL,
+          fixedWeekdays: [1, 3, 5],
+          hasBreakfast: true,
+          hasLunch: true,
+          hasDinner: true,
+          feedingInstructions: "Ração mini bits (65g por refeição).",
+        },
+      ],
+    },
+    {
+      userId: "seed-user-tutor06",
+      tutorId: "seed-tutor-06",
+      name: "Camila Duarte",
+      email: "tutor06@happydog-homolog.com.br",
+      phone: "(11) 99106-0006",
+      cpf: "111.222.333-06",
+      branch: camandulas,
+      hasSignedContract: true,
+      lgpdAcceptedAt: now,
+      dogs: [
+        {
+          id: "seed-dog-nina",
+          name: "Nina",
+          breed: "Maltês",
+          size: DogSize.SMALL,
+          fixedWeekdays: [2, 3, 4, 5],
+          hasBreakfast: false,
+          hasLunch: true,
+          hasDinner: false,
+        },
+        {
+          id: "seed-dog-bob",
+          name: "Bob",
+          breed: "Bulldog Francês",
+          size: DogSize.MEDIUM,
+          fixedWeekdays: [2, 3, 4, 5],
+          hasBreakfast: false,
+          hasLunch: true,
+          hasDinner: false,
+        },
+      ],
+    },
+    // Tutores 07–10 (SEM contrato, fixedWeekdays: [] para demo de Adaptação)
+    {
+      userId: "seed-user-tutor07",
+      tutorId: "seed-tutor-07",
+      name: "Gustavo Martins",
+      email: "tutor07@happydog-homolog.com.br",
+      phone: "(11) 99107-0007",
+      cpf: "111.222.333-07",
+      branch: pauloFranco,
+      hasSignedContract: false,
+      lgpdAcceptedAt: now,
+      dogs: [
+        {
+          id: "seed-dog-max",
+          name: "Max",
+          breed: "Labrador",
+          size: DogSize.LARGE,
+          fixedWeekdays: [],
+        },
+        {
+          id: "seed-dog-cacau",
+          name: "Cacau",
+          breed: "Cocker Spaniel",
+          size: DogSize.MEDIUM,
+          fixedWeekdays: [],
+        },
+      ],
+    },
+    {
+      userId: "seed-user-tutor08",
+      tutorId: "seed-tutor-08",
+      name: "Patrícia Nogueira",
+      email: "tutor08@happydog-homolog.com.br",
+      phone: "(11) 99108-0008",
+      cpf: "111.222.333-08",
+      branch: pauloFranco,
+      hasSignedContract: false,
+      lgpdAcceptedAt: now,
+      dogs: [
+        {
+          id: "seed-dog-zoe",
+          name: "Zoe",
+          breed: "Jack Russell",
+          size: DogSize.SMALL,
+          fixedWeekdays: [],
+        },
+        {
+          id: "seed-dog-simba",
+          name: "Simba",
+          breed: "Australian Shepherd",
+          size: DogSize.MEDIUM,
+          fixedWeekdays: [],
+        },
+      ],
+    },
+    {
+      userId: "seed-user-tutor09",
+      tutorId: "seed-tutor-09",
+      name: "Eduardo Teixeira",
+      email: "tutor09@happydog-homolog.com.br",
+      phone: "(11) 99109-0009",
+      cpf: "111.222.333-09",
+      branch: camandulas,
+      hasSignedContract: false,
+      lgpdAcceptedAt: now,
+      dogs: [
+        {
+          id: "seed-dog-lola",
+          name: "Lola",
+          breed: "Poodle Toy",
+          size: DogSize.SMALL,
+          fixedWeekdays: [],
+        },
+        {
+          id: "seed-dog-toby",
+          name: "Toby",
+          breed: "Bichon Frisé",
+          size: DogSize.SMALL,
+          fixedWeekdays: [],
+        },
+      ],
+    },
+    {
+      userId: "seed-user-tutor10",
+      tutorId: "seed-tutor-10",
+      name: "Larissa Mendes",
+      email: "tutor10@happydog-homolog.com.br",
+      phone: "(11) 99110-0010",
+      cpf: "111.222.333-10",
+      branch: camandulas,
+      hasSignedContract: false,
+      lgpdAcceptedAt: null, // Pendente para demonstração do modal LGPD!
+      dogs: [
+        {
+          id: "seed-dog-bela",
+          name: "Bela",
+          breed: "Cavalier King Charles",
+          size: DogSize.SMALL,
+          fixedWeekdays: [],
+        },
+        {
+          id: "seed-dog-chico",
+          name: "Chico",
+          breed: "Schnauzer Miniatura",
+          size: DogSize.SMALL,
+          fixedWeekdays: [],
+        },
+      ],
+    },
+  ];
+
+  const planByDays: Record<number, number> = {
+    1: 350,
+    2: 620,
+    3: 850,
+    4: 1050,
+    5: 1200,
+  };
+
+  const vaccineAppliedAt = new Date(now.getTime() - 120 * 24 * 60 * 60 * 1000);
+  const vaccineExpiresAt = new Date(now.getTime() + 245 * 24 * 60 * 60 * 1000);
+
+  for (const spec of tutorSpecs) {
+    const tutorUser = await prisma.user.create({
+      data: {
+        id: spec.userId,
         tenantId: tenant.id,
-        isPrimary: true,
-      },
-      create: {
-        tenantId: tenant.id,
-        dogId: d.id,
-        tutorId: d.tutorId,
-        isPrimary: true,
+        name: spec.name,
+        email: spec.email,
+        passwordHash: tutorDefaultHash,
+        phone: spec.phone,
+        role: UserRole.TUTOR,
+        jobRoles: [],
+        allowedBranchIds: [spec.branch.id],
+        isActive: true,
+        lgpdAcceptedAt: spec.lgpdAcceptedAt,
+        lgpdAcceptedIp: spec.lgpdAcceptedAt ? "187.12.44.10" : null,
       },
     });
+
+    const tutor = await prisma.tutor.create({
+      data: {
+        id: spec.tutorId,
+        tenantId: tenant.id,
+        branchId: spec.branch.id,
+        userId: tutorUser.id,
+        name: spec.name,
+        email: spec.email,
+        phone: spec.phone,
+        cpf: spec.cpf,
+      },
+    });
+
+    for (const d of spec.dogs) {
+      await prisma.dog.create({
+        data: {
+          id: d.id,
+          tenantId: tenant.id,
+          branchId: spec.branch.id,
+          name: d.name,
+          breed: d.breed,
+          size: d.size,
+          hasBreakfast: d.hasBreakfast ?? false,
+          hasLunch: d.hasLunch ?? true,
+          hasDinner: d.hasDinner ?? false,
+          fixedWeekdays: d.fixedWeekdays,
+          allergies: d.allergies ?? null,
+          feedingInstructions: d.feedingInstructions ?? null,
+          isActive: true,
+        },
+      });
+
+      await prisma.dogTutorLink.create({
+        data: {
+          tenantId: tenant.id,
+          dogId: d.id,
+          tutorId: tutor.id,
+          isPrimary: true,
+        },
+      });
+
+      await prisma.vaccineRecord.createMany({
+        data: [
+          {
+            tenantId: tenant.id,
+            dogId: d.id,
+            name: "V10 (Óctupla / Déctupla)",
+            appliedAt: vaccineAppliedAt,
+            expiresAt: vaccineExpiresAt,
+            verifiedByVet: true,
+          },
+          {
+            tenantId: tenant.id,
+            dogId: d.id,
+            name: "Antirrábica",
+            appliedAt: vaccineAppliedAt,
+            expiresAt: vaccineExpiresAt,
+            verifiedByVet: true,
+          },
+          {
+            tenantId: tenant.id,
+            dogId: d.id,
+            name: "Gripe Canina (Bordetella)",
+            appliedAt: vaccineAppliedAt,
+            expiresAt: vaccineExpiresAt,
+            verifiedByVet: true,
+          },
+        ],
+      });
+    }
+
+    if (spec.hasSignedContract) {
+      const basePerDog = spec.dogs.map((d) => planByDays[d.fixedWeekdays.length] ?? 0);
+      const monthlyAmount = basePerDog.reduce(
+        (acc, val, idx) => acc + (idx === 0 ? val : val * 0.9),
+        0
+      );
+      const dogNamesLabel = spec.dogs.map((d) => d.name).join(" & ");
+
+      await prisma.contract.create({
+        data: {
+          tenantId: tenant.id,
+          branchId: spec.branch.id,
+          tutorId: tutor.id,
+          type: ContractType.INITIAL,
+          title: `Contrato de Prestação de Serviços — ${spec.name} (${dogNamesLabel})`,
+          contentHtml: buildDemoContractHtml({
+            tutorName: spec.name,
+            tutorEmail: spec.email,
+            tutorPhone: spec.phone,
+            branchName: spec.branch.name,
+            dogs: spec.dogs,
+            monthlyAmount,
+            todayStr: todaySP,
+          }),
+          monthlyAmount,
+          status: ContractStatus.SIGNED,
+          signedAt: now,
+          signedIp: "187.12.44.10",
+        },
+      });
+    }
   }
 
-  // Reserva de Hotel ativa para Amora
-  const now = new Date();
-  const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const inThreeDays = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+  // 7. Cenário Vivo de HOJE (America/Sao_Paulo)
+  const checkInBase = spDateTime(todaySP, "08:45");
 
-  await prisma.hotelReservation.upsert({
-    where: { id: "seed-hotel-amora" },
-    update: {
+  // 7A. 6 Cães PRESENT na HappyDog (Paulo Franco): Thor, Pipoca, Paçoca, Amora, Bolinha, Maya
+  const thorAttendance = await prisma.attendance.create({
+    data: {
+      id: "seed-att-thor-today",
       tenantId: tenant.id,
-      branchId: branchPauloFranco.id,
-      dogId: "seed-dog-amora",
-      tutorId: "seed-tutor-2",
-      checkInDate: now,
-      checkOutDate: inThreeDays,
-      dailyRate: 140.0,
-      status: HotelReservationStatus.CHECKED_IN,
-      notes: "Amora hospedada no Hotel com manta trazida pelo tutor.",
+      branchId: pauloFranco.id,
+      dogId: "seed-dog-thor",
+      date: todaySP,
+      modality: AttendanceModality.DAYCARE,
+      status: AttendanceStatus.PRESENT,
+      checkInAt: checkInBase,
+      belongings: ["Mochila", "Medicamentos", "Ração"],
+      belongingsNotes: "Mochila azul com frasco de Apoquel e pote dobrável",
+      tutorInstructions:
+        "Dar medicação após o almoço e conferir se bebeu bastante água.",
+      breakfastEnabled: true,
+      lunchEnabled: true,
+      dinnerEnabled: false,
     },
-    create: {
+  });
+
+  const apoquelItem = await prisma.stayMedicationItem.create({
+    data: {
+      id: "seed-med-thor-apoquel",
+      tenantId: tenant.id,
+      branchId: pauloFranco.id,
+      attendanceId: thorAttendance.id,
+      dogId: "seed-dog-thor",
+      slotIndex: 1,
+      medicationName: "Apoquel 16mg",
+      timesPerDay: 2,
+      schedules: ["12:30", "18:30"],
+      formType: MedicationFormType.COMPRIMIDO,
+      dosage: "1 comprimido",
+      notes: "Administrar após refeição.",
+    },
+  });
+
+  await prisma.stayMedicationDoseLog.createMany({
+    data: [
+      {
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        medicationItemId: apoquelItem.id,
+        attendanceId: thorAttendance.id,
+        dogId: "seed-dog-thor",
+        scheduledDate: todaySP,
+        scheduledTime: "12:30",
+        scheduledDateTime: spDateTime(todaySP, "12:30"),
+        administeredAt: spDateTime(todaySP, "12:35"),
+        administeredByName: "Dra. Camila",
+      },
+      {
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        medicationItemId: apoquelItem.id,
+        attendanceId: thorAttendance.id,
+        dogId: "seed-dog-thor",
+        scheduledDate: todaySP,
+        scheduledTime: "18:30",
+        scheduledDateTime: spDateTime(todaySP, "18:30"),
+      },
+    ],
+  });
+
+  // Pipoca & Paçoca (com PickupNotice ativo para Pipoca + Paçoca)
+  await prisma.attendance.create({
+    data: {
+      id: "seed-att-pipoca-today",
+      tenantId: tenant.id,
+      branchId: pauloFranco.id,
+      dogId: "seed-dog-pipoca",
+      date: todaySP,
+      modality: AttendanceModality.DAYCARE,
+      status: AttendanceStatus.PRESENT,
+      checkInAt: checkInBase,
+      breakfastEnabled: false,
+      lunchEnabled: true,
+      dinnerEnabled: false,
+    },
+  });
+
+  await prisma.attendance.create({
+    data: {
+      id: "seed-att-pacoca-today",
+      tenantId: tenant.id,
+      branchId: pauloFranco.id,
+      dogId: "seed-dog-pacoca",
+      date: todaySP,
+      modality: AttendanceModality.DAYCARE,
+      status: AttendanceStatus.PRESENT,
+      checkInAt: checkInBase,
+      breakfastEnabled: false,
+      lunchEnabled: true,
+      dinnerEnabled: false,
+    },
+  });
+
+  await prisma.pickupNotice.create({
+    data: {
+      id: "seed-pickup-pipoca-pacoca",
+      tenantId: tenant.id,
+      branchId: pauloFranco.id,
+      tutorId: "seed-tutor-01",
+      dogIds: ["seed-dog-pipoca", "seed-dog-pacoca"],
+      estimatedTime: "Em 25 min",
+      arrivedAtGate: false,
+      viaGps: false,
+      dismissedAt: null,
+    },
+  });
+
+  // Amora (HOTEL + HotelReservation ativa cobrindo hoje)
+  await prisma.hotelReservation.create({
+    data: {
       id: "seed-hotel-amora",
       tenantId: tenant.id,
-      branchId: branchPauloFranco.id,
+      branchId: pauloFranco.id,
       dogId: "seed-dog-amora",
-      tutorId: "seed-tutor-2",
-      checkInDate: now,
-      checkOutDate: inThreeDays,
-      dailyRate: 140.0,
+      tutorId: "seed-tutor-03",
+      checkInDate: spDateTime(todaySP, "09:00"),
+      checkOutDate: inThreeDaysDate,
+      dailyRate: 140,
       status: HotelReservationStatus.CHECKED_IN,
-      notes: "Amora hospedada no Hotel com manta trazida pelo tutor.",
+      notes: "Amora hospedada no Hotel com manta e ração porcionada.",
     },
   });
 
-  // Presenças de hoje para Thor (Creche) e Amora (Hotel)
-  const today = now.toISOString().slice(0, 10);
-
-  await prisma.attendance.upsert({
-    where: { id: "seed-attendance-thor-today" },
-    update: {
+  await prisma.attendance.create({
+    data: {
+      id: "seed-att-amora-today",
       tenantId: tenant.id,
-      branchId: branchPauloFranco.id,
-      dogId: "seed-dog-thor",
-      date: today,
-      modality: AttendanceModality.DAYCARE,
-      status: AttendanceStatus.PRESENT,
-      checkInAt: now,
-      breakfastEnabled: false,
-      lunchEnabled: true,
-      dinnerEnabled: false,
-    },
-    create: {
-      id: "seed-attendance-thor-today",
-      tenantId: tenant.id,
-      branchId: branchPauloFranco.id,
-      dogId: "seed-dog-thor",
-      date: today,
-      modality: AttendanceModality.DAYCARE,
-      status: AttendanceStatus.PRESENT,
-      checkInAt: now,
-      breakfastEnabled: false,
-      lunchEnabled: true,
-      dinnerEnabled: false,
-    },
-  });
-
-  await prisma.attendance.upsert({
-    where: { id: "seed-attendance-amora-today" },
-    update: {
-      tenantId: tenant.id,
-      branchId: branchPauloFranco.id,
+      branchId: pauloFranco.id,
       dogId: "seed-dog-amora",
-      date: today,
+      date: todaySP,
       modality: AttendanceModality.HOTEL,
       status: AttendanceStatus.PRESENT,
-      checkInAt: now,
-      breakfastEnabled: true,
-      lunchEnabled: true,
-      dinnerEnabled: true,
-    },
-    create: {
-      id: "seed-attendance-amora-today",
-      tenantId: tenant.id,
-      branchId: branchPauloFranco.id,
-      dogId: "seed-dog-amora",
-      date: today,
-      modality: AttendanceModality.HOTEL,
-      status: AttendanceStatus.PRESENT,
-      checkInAt: now,
+      checkInAt: checkInBase,
       breakfastEnabled: true,
       lunchEnabled: true,
       dinnerEnabled: true,
     },
   });
 
-  // Também garante uma reserva futura de referência sem duplicar
-  await prisma.hotelReservation.upsert({
-    where: { id: "seed-hotel-pipoca-future" },
-    update: {
+  // Bolinha & Maya (DAYCARE)
+  await prisma.attendance.create({
+    data: {
+      id: "seed-att-bolinha-today",
       tenantId: tenant.id,
-      branchId: branchPauloFranco.id,
-      dogId: "seed-dog-pipoca",
-      tutorId: "seed-tutor-1",
-      checkInDate: tomorrow,
-      checkOutDate: inThreeDays,
-      dailyRate: 120.0,
-      status: HotelReservationStatus.CONFIRMED,
-      notes: "Reserva confirmada para fim de semana.",
-    },
-    create: {
-      id: "seed-hotel-pipoca-future",
-      tenantId: tenant.id,
-      branchId: branchPauloFranco.id,
-      dogId: "seed-dog-pipoca",
-      tutorId: "seed-tutor-1",
-      checkInDate: tomorrow,
-      checkOutDate: inThreeDays,
-      dailyRate: 120.0,
-      status: HotelReservationStatus.CONFIRMED,
-      notes: "Reserva confirmada para fim de semana.",
+      branchId: pauloFranco.id,
+      dogId: "seed-dog-bolinha",
+      date: todaySP,
+      modality: AttendanceModality.DAYCARE,
+      status: AttendanceStatus.PRESENT,
+      checkInAt: checkInBase,
+      breakfastEnabled: false,
+      lunchEnabled: true,
+      dinnerEnabled: false,
     },
   });
 
-  // Base de conhecimento inicial da nescAU
-  const nescauSeedItems = [
-    {
-      id: "seed-nescau-horarios",
-      category: "Horários",
-      title: "Horário de funcionamento, entrada e retirada",
-      content:
-        "Funcionamos de segunda a sexta-feira das 07h30 às 19h00. Recomendamos a chegada até 09h30 para aproveitamento das atividades. Após as 19h00, aplica-se taxa de tolerância por bloco configurado na filial.",
+  await prisma.attendance.create({
+    data: {
+      id: "seed-att-maya-today",
+      tenantId: tenant.id,
+      branchId: pauloFranco.id,
+      dogId: "seed-dog-maya",
+      date: todaySP,
+      modality: AttendanceModality.DAYCARE,
+      status: AttendanceStatus.PRESENT,
+      checkInAt: checkInBase,
+      breakfastEnabled: false,
+      lunchEnabled: true,
+      dinnerEnabled: false,
     },
-    {
-      id: "seed-nescau-regras",
-      category: "Regras",
-      title: "Vacinas obrigatórias e política de faltas/reposição",
-      content:
-        "Todos os cães devem estar com V8/V10, Antirrábica, Gripe Canina, vermífugo e antipulgas em dia. Faltas comunicadas com pelo menos 24h de antecedência podem ser repostas dentro do mesmo mês mediante disponibilidade da filial.",
-    },
-    {
-      id: "seed-nescau-adaptacao",
-      category: "Adaptação",
-      title: "Como funciona a avaliação de adaptação",
-      content:
-        "Antes da matrícula fixa ou hospedagem, realizamos um período de adaptação monitorado para avaliar sociabilidade, conforto no pátio e rotina alimentar, com relatório aprovado pela veterinária ou gerência.",
-    },
-  ];
+  });
 
-  for (const item of nescauSeedItems) {
-    await prisma.nescauKnowledge.upsert({
-      where: { id: item.id },
-      update: {
+  // 7B. 4 Cães PRESENT na HappyDoguinhos (Camândulas): Fred, Luna, Nina, Bob
+  await prisma.attendance.create({
+    data: {
+      id: "seed-att-fred-today",
+      tenantId: tenant.id,
+      branchId: camandulas.id,
+      dogId: "seed-dog-fred",
+      date: todaySP,
+      modality: AttendanceModality.DAYCARE,
+      status: AttendanceStatus.PRESENT,
+      checkInAt: checkInBase,
+      breakfastEnabled: false,
+      lunchEnabled: true,
+      dinnerEnabled: false,
+    },
+  });
+
+  await prisma.hotelReservation.create({
+    data: {
+      id: "seed-hotel-luna",
+      tenantId: tenant.id,
+      branchId: camandulas.id,
+      dogId: "seed-dog-luna",
+      tutorId: "seed-tutor-05",
+      checkInDate: spDateTime(todaySP, "09:00"),
+      checkOutDate: tomorrowDate,
+      dailyRate: 140,
+      status: HotelReservationStatus.CHECKED_IN,
+      notes: "Luna hospedada no Hotel da unidade Camândulas.",
+    },
+  });
+
+  await prisma.attendance.create({
+    data: {
+      id: "seed-att-luna-today",
+      tenantId: tenant.id,
+      branchId: camandulas.id,
+      dogId: "seed-dog-luna",
+      date: todaySP,
+      modality: AttendanceModality.HOTEL,
+      status: AttendanceStatus.PRESENT,
+      checkInAt: checkInBase,
+      breakfastEnabled: true,
+      lunchEnabled: true,
+      dinnerEnabled: true,
+    },
+  });
+
+  await prisma.attendance.create({
+    data: {
+      id: "seed-att-nina-today",
+      tenantId: tenant.id,
+      branchId: camandulas.id,
+      dogId: "seed-dog-nina",
+      date: todaySP,
+      modality: AttendanceModality.DAYCARE,
+      status: AttendanceStatus.PRESENT,
+      checkInAt: checkInBase,
+      breakfastEnabled: false,
+      lunchEnabled: true,
+      dinnerEnabled: false,
+    },
+  });
+
+  await prisma.attendance.create({
+    data: {
+      id: "seed-att-bob-today",
+      tenantId: tenant.id,
+      branchId: camandulas.id,
+      dogId: "seed-dog-bob",
+      date: todaySP,
+      modality: AttendanceModality.DAYCARE,
+      status: AttendanceStatus.PRESENT,
+      checkInAt: checkInBase,
+      breakfastEnabled: false,
+      lunchEnabled: true,
+      dinnerEnabled: false,
+    },
+  });
+
+  // 8. 2 Pedidos de Banho hoje na Paulo Franco
+  await prisma.bathAppointment.createMany({
+    data: [
+      {
+        id: "seed-bath-pacoca-today",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        dogId: "seed-dog-pacoca",
+        tutorId: "seed-tutor-01",
+        scheduledDate: todaySP,
+        scheduledTime: "15:00",
+        serviceType: "Banho + Tosa Higiênica",
+        coatDetails: "Pelagem curta; atenção às orelhas.",
+        price: 85,
+        status: BathStatus.REQUESTED,
+      },
+      {
+        id: "seed-bath-maya-today",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        dogId: "seed-dog-maya",
+        tutorId: "seed-tutor-02",
+        scheduledDate: todaySP,
+        scheduledTime: "11:00",
+        serviceType: "Banho Simples",
+        coatDetails: "Pelagem longa dupla.",
+        price: 75,
+        status: BathStatus.DONE,
+        startedAt: spDateTime(todaySP, "11:05"),
+        completedAt: now,
+      },
+    ],
+  });
+
+  // 9. Comunicação (1 Comunicado Geral + 1 Recado Interno)
+  const danyUser = createdStaffByEmail.get("dany@happydog-homolog.com.br")!;
+
+  await prisma.message.createMany({
+    data: [
+      {
+        id: "seed-msg-announcement-1",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        channel: MessageChannel.ANNOUNCEMENT,
+        senderUserId: danyUser.id,
+        senderName: danyUser.name,
+        content:
+          "Aviso de Funcionamento: Lembrete de atualização da carteira de vacinação e envio de avisos de retirada pelo portal.",
+      },
+      {
+        id: "seed-msg-staff-internal-1",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        channel: MessageChannel.STAFF_INTERNAL,
+        senderUserId: danyUser.id,
+        senderName: danyUser.name,
+        content:
+          "Atenção equipe: conferir a mochila e o remédio do Thor no check-out de hoje e revisar os horários do banho.",
+      },
+    ],
+  });
+
+  // 10. Base de Conhecimento da assistente nescAU
+  await prisma.nescauKnowledge.createMany({
+    data: [
+      {
+        id: "seed-nescau-horarios",
         tenantId: tenant.id,
         branchId: null,
-        category: item.category,
-        title: item.title,
-        content: item.content,
+        category: "Horários",
+        title: "Horário de funcionamento, entrada e retirada",
+        content:
+          "Funcionamos de segunda a sexta-feira das 07h30 às 19h00. Após as 19h00, há 10 minutos de tolerância antes da aplicação de taxa por bloco configurada na filial.",
         isActive: true,
       },
-      create: {
-        id: item.id,
+      {
+        id: "seed-nescau-regras",
         tenantId: tenant.id,
         branchId: null,
-        category: item.category,
-        title: item.title,
-        content: item.content,
+        category: "Regras",
+        title: "Vacinas obrigatórias e política de reposição",
+        content:
+          "Todos os cães devem estar com V10, Antirrábica, Gripe Canina, vermífugo e antipulgas em dia. Faltas avisadas com 24h de antecedência podem ser repostas no mês vigente.",
         isActive: true,
       },
-    });
-  }
+      {
+        id: "seed-nescau-adaptacao",
+        tenantId: tenant.id,
+        branchId: null,
+        category: "Adaptação",
+        title: "Como funciona a avaliação de adaptação",
+        content:
+          "Antes da matrícula fixa ou hospedagem, realizamos um dia de adaptação monitorado para avaliar sociabilidade, conforto no pátio e rotina alimentar, com relatório aprovado pela veterinária ou gerência.",
+        isActive: true,
+      },
+    ],
+  });
 
-  console.log("Seed HappyDog Homolog concluido com sucesso.");
+  console.log(
+    `Seed HappyDog Homolog (${todaySP}) concluído: 2 filiais, 6 equipe, 10 tutores, 20 cães, 10 presentes hoje (6 Paulo Franco + 4 Camândulas), 2 banhos, 2 mensagens.`
+  );
 }
 
 main()

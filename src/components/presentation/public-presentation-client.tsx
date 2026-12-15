@@ -34,13 +34,13 @@ interface PresentationSlide {
   imageSrc?: string;
   imageAlt?: string;
   highlights: string[];
-  narrationSentences: string[];
+  audioSrc: string;
 }
 
 const SLIDES: PresentationSlide[] = [
   {
     id: 1,
-    tag: "PetFlow V2 • Apresentação Oficial",
+    tag: "PetFlow • Apresentação Oficial",
     title: "Mais tempo cuidando dos cães, menos tempo em planilhas",
     subtitle:
       "Plataforma completa pensada para HappyDog (Paulo Franco) e HappyDoguinhos (Camândulas), conectando tutores, pátio, banho e gestão financeira em um único lugar.",
@@ -49,11 +49,7 @@ const SLIDES: PresentationSlide[] = [
       "Experiência acolhedora no tema Sépia, leve em qualquer celular, tablet ou TV",
       "Assistente virtual nescAU integrada para apoiar tutores e equipe",
     ],
-    narrationSentences: [
-      "Bem-vindos ao PetFlow V2.",
-      "Mais tempo cuidando dos cães, menos tempo em planilhas.",
-      "Esta plataforma foi preparada especialmente para as unidades HappyDog Paulo Franco e HappyDoguinhos Camândulas, unindo tutores, equipe de pátio, banho e gestão financeira em um só sistema.",
-    ],
+    audioSrc: "/audio/apresentacao/slide-1.mp3",
   },
   {
     id: 2,
@@ -69,11 +65,7 @@ const SLIDES: PresentationSlide[] = [
       "Contratos e aditivos assinados digitalmente com registro de data e IP",
       "Fichas de hotel imprimíveis, gestão de co-tutores e suporte da nescAU",
     ],
-    narrationSentences: [
-      "No Portal do Tutor, a experiência é simples e acolhedora.",
-      "Com um toque em Estou indo buscar ou Cheguei na Portaria, o GPS confirma a chegada apenas no momento da retirada, respeitando a LGPD.",
-      "O tutor acompanha o diário limpo do cão, assina contratos com registro de IP, visualiza fichas de hotel, autoriza co-tutores e tira dúvidas com a assistente nescAU.",
-    ],
+    audioSrc: "/audio/apresentacao/slide-2.mp3",
   },
   {
     id: 3,
@@ -89,11 +81,7 @@ const SLIDES: PresentationSlide[] = [
       "Check-in estruturado com Remédio 1 e 2, anexo de receita médica e conferência obrigatória no check-out",
       "Abas dedicadas de Alimentação e Medicação com alertas de atraso para a equipe e gerência",
     ],
-    narrationSentences: [
-      "No pátio e no banho, toda a equipe trabalha em sintonia.",
-      "O Modo TV exibe chegadas na portaria e chamadas do banho em tempo real, com confirmação rápida entre banhista e recepção.",
-      "O check-in estruturado registra até dois medicamentos com horários e anexo de receita, alimenta as abas de Alimentação e Medicação, e exige conferência obrigatória dos pertences no check-out.",
-    ],
+    audioSrc: "/audio/apresentacao/slide-3.mp3",
   },
   {
     id: 4,
@@ -109,11 +97,7 @@ const SLIDES: PresentationSlide[] = [
       "PDV / Loja integrada ao extrato do tutor e Livro-Caixa contábil com exportação CSV e PDF",
       "Gestão de RH, holerites individuais e isolamento multi-tenant em conformidade com a LGPD",
     ],
-    narrationSentences: [
-      "Para a gestão, o financeiro funciona de forma automatizada e justa.",
-      "O sistema calcula mensalidades com desconto de irmãos, aplica taxa de atraso apenas quando configurada na filial, integra vendas da loja e gera o Livro-Caixa contábil em CSV e PDF.",
-      "Também inclui controle de RH e holerites da equipe, tudo protegido por isolamento rigoroso e normas da LGPD.",
-    ],
+    audioSrc: "/audio/apresentacao/slide-4.mp3",
   },
   {
     id: 5,
@@ -126,66 +110,85 @@ const SLIDES: PresentationSlide[] = [
       "Migração assistida das planilhas atuais de tutores, cães, vacinas e mensalidades",
       "Ambiente HappyDog Homolog pronto agora para testes com dados das duas unidades",
     ],
-    narrationSentences: [
-      "A implantação do PetFlow é leve e imediata.",
-      "Ele roda direto nos celulares e tablets da equipe, e em qualquer TV comum usando um TV Stick.",
-      "Nossa equipe realiza a migração assistida das planilhas atuais, e o ambiente HappyDog Homolog já está pronto para demonstração.",
-    ],
+    audioSrc: "/audio/apresentacao/slide-5.mp3",
   },
 ];
+
+const SILENT_SLIDE_DURATION_MS = 12_000;
 
 export function PublicPresentationClient() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
+  const [slideProgress, setSlideProgress] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
-  const [speechSupported, setSpeechSupported] = useState(true);
 
-  const speechSessionRef = useRef(0);
-  const speakingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const autoSlideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activeUtterancesRef = useRef<SpeechSynthesisUtterance[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const silentIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const playbackSessionRef = useRef(0);
+  const activeSlideInClickRef = useRef<number | null>(null);
 
-  function stopSpeech() {
-    speechSessionRef.current += 1;
-    if (speakingTimerRef.current) {
-      clearTimeout(speakingTimerRef.current);
-      speakingTimerRef.current = null;
+  function clearTimers() {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
     }
-    if (autoSlideTimerRef.current) {
-      clearTimeout(autoSlideTimerRef.current);
-      autoSlideTimerRef.current = null;
-    }
-    activeUtterancesRef.current = [];
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+    if (silentIntervalRef.current) {
+      clearInterval(silentIntervalRef.current);
+      silentIntervalRef.current = null;
     }
   }
 
+  function resetAudioElement() {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+    }
+  }
+
+  function stopPlayback() {
+    playbackSessionRef.current += 1;
+    activeSlideInClickRef.current = null;
+    clearTimers();
+    resetAudioElement();
+    setSlideProgress(0);
+  }
+
   useEffect(() => {
-    setSpeechSupported(
-      typeof window !== "undefined" && "speechSynthesis" in window
-    );
     return () => {
-      stopSpeech();
+      playbackSessionRef.current += 1;
+      clearTimers();
+      resetAudioElement();
     };
   }, []);
 
-  // Controlador de áudio blindado: depende EXCLUSIVAMENTE de [currentSlide, isPlaying, isVoiceEnabled]
   useEffect(() => {
-    stopSpeech();
+    clearTimers();
+    const mySession = ++playbackSessionRef.current;
 
     if (!isPlaying) {
-      return () => {
-        stopSpeech();
-      };
+      resetAudioElement();
+      setSlideProgress(0);
+      return;
     }
 
-    const mySession = speechSessionRef.current;
-
     if (!isVoiceEnabled) {
-      autoSlideTimerRef.current = setTimeout(() => {
-        if (mySession !== speechSessionRef.current) return;
+      resetAudioElement();
+      setSlideProgress(0);
+      const startedAt = Date.now();
+
+      silentIntervalRef.current = setInterval(() => {
+        if (mySession !== playbackSessionRef.current) return;
+        const elapsed = Date.now() - startedAt;
+        const pct = Math.min(100, (elapsed / SILENT_SLIDE_DURATION_MS) * 100);
+        setSlideProgress(pct);
+      }, 100);
+
+      advanceTimerRef.current = setTimeout(() => {
+        if (mySession !== playbackSessionRef.current) return;
+        setSlideProgress(100);
         setCurrentSlide((prev) => {
           if (prev >= SLIDES.length - 1) {
             setIsPlaying(false);
@@ -193,91 +196,121 @@ export function PublicPresentationClient() {
           }
           return prev + 1;
         });
-      }, 12_000);
+      }, SILENT_SLIDE_DURATION_MS);
 
       return () => {
-        stopSpeech();
+        clearTimers();
       };
     }
 
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      return () => {
-        stopSpeech();
-      };
+    // Se o play já foi disparado diretamente no clique para este slide (desbloqueio iOS/Android), não reinicia
+    if (activeSlideInClickRef.current === currentSlide) {
+      activeSlideInClickRef.current = null;
+      return;
     }
 
-    const slide = SLIDES[currentSlide];
-    const sentences = slide.narrationSentences;
+    const audio = audioRef.current;
+    if (!audio) return;
 
-    const speakSentenceAt = (index: number) => {
-      if (mySession !== speechSessionRef.current) return;
+    const targetSrc = `/audio/apresentacao/slide-${currentSlide + 1}.mp3`;
+    audio.pause();
+    audio.src = targetSrc;
+    audio.currentTime = 0;
+    setSlideProgress(0);
 
-      if (index >= sentences.length) {
-        speakingTimerRef.current = setTimeout(() => {
-          if (mySession !== speechSessionRef.current) return;
-          setCurrentSlide((prev) => {
-            if (prev >= SLIDES.length - 1) {
-              setIsPlaying(false);
-              return prev;
-            }
-            return prev + 1;
-          });
-        }, 1200);
-        return;
-      }
-
-      const utterance = new SpeechSynthesisUtterance(sentences[index]);
-      utterance.lang = "pt-BR";
-      utterance.rate = 1.02;
-
-      const availableVoices = window.speechSynthesis.getVoices();
-      const ptVoice =
-        availableVoices.find((v) => v.lang.toLowerCase().startsWith("pt-br")) ??
-        availableVoices.find((v) => v.lang.toLowerCase().startsWith("pt"));
-      if (ptVoice) {
-        utterance.voice = ptVoice;
-      }
-
-      utterance.onend = () => {
-        if (mySession !== speechSessionRef.current) return;
-        speakSentenceAt(index + 1);
-      };
-
-      utterance.onerror = (e) => {
-        if (e.error === "canceled" || e.error === "interrupted") {
-          return;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        // Caso o navegador bloqueie autoplay inesperado, mantém estado pausado com segurança
+        if (mySession === playbackSessionRef.current) {
+          setIsPlaying(false);
         }
-        if (mySession !== speechSessionRef.current) return;
-        speakSentenceAt(index + 1);
-      };
-
-      activeUtterancesRef.current.push(utterance);
-      window.speechSynthesis.speak(utterance);
-    };
-
-    // Aguardar 150ms após cancel() antes de iniciar a primeira frase
-    speakingTimerRef.current = setTimeout(() => {
-      if (mySession !== speechSessionRef.current) return;
-      speakSentenceAt(0);
-    }, 150);
+      });
+    }
 
     return () => {
-      stopSpeech();
+      clearTimers();
     };
   }, [currentSlide, isPlaying, isVoiceEnabled]);
 
   const slide = SLIDES[currentSlide];
 
+  function handleAudioTimeUpdate() {
+    if (!isPlaying || !isVoiceEnabled) return;
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) {
+      return;
+    }
+    const pct = Math.min(100, Math.max(0, (audio.currentTime / audio.duration) * 100));
+    setSlideProgress(pct);
+  }
+
+  function handleAudioEnded() {
+    if (!isPlaying || !isVoiceEnabled) return;
+    const mySession = playbackSessionRef.current;
+    setSlideProgress(100);
+    clearTimers();
+
+    advanceTimerRef.current = setTimeout(() => {
+      if (mySession !== playbackSessionRef.current) return;
+      if (currentSlide >= SLIDES.length - 1) {
+        setIsPlaying(false);
+        setSlideProgress(0);
+        return;
+      }
+      setCurrentSlide((prev) => Math.min(SLIDES.length - 1, prev + 1));
+    }, 1000);
+  }
+
   function goToSlide(index: number) {
     const safe = Math.max(0, Math.min(SLIDES.length - 1, index));
+    clearTimers();
+    resetAudioElement();
+    setSlideProgress(0);
+    activeSlideInClickRef.current = null;
     setCurrentSlide(safe);
   }
 
   function handleTogglePlay() {
-    if (!isPlaying && currentSlide === SLIDES.length - 1) {
-      setCurrentSlide(0);
+    if (isPlaying) {
+      stopPlayback();
+      setIsPlaying(false);
+      return;
     }
-    setIsPlaying((prev) => !prev);
+
+    const targetSlide = currentSlide === SLIDES.length - 1 ? 0 : currentSlide;
+    clearTimers();
+    setSlideProgress(0);
+
+    if (isVoiceEnabled && audioRef.current) {
+      const audio = audioRef.current;
+      audio.pause();
+      audio.src = `/audio/apresentacao/slide-${targetSlide + 1}.mp3`;
+      audio.currentTime = 0;
+      activeSlideInClickRef.current = targetSlide;
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {
+          activeSlideInClickRef.current = null;
+          setIsPlaying(false);
+        });
+      }
+    } else {
+      activeSlideInClickRef.current = null;
+    }
+
+    if (targetSlide !== currentSlide) {
+      setCurrentSlide(targetSlide);
+    }
+    setIsPlaying(true);
+  }
+
+  function handleToggleVoice() {
+    clearTimers();
+    resetAudioElement();
+    setSlideProgress(0);
+    activeSlideInClickRef.current = null;
+    setIsVoiceEnabled((prev) => !prev);
   }
 
   function renderVisualFallback(slideId: number) {
@@ -384,6 +417,13 @@ export function PublicPresentationClient() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FAF6F0] text-[#3E2723]">
+      <audio
+        ref={audioRef}
+        preload="auto"
+        onTimeUpdate={handleAudioTimeUpdate}
+        onEnded={handleAudioEnded}
+      />
+
       {/* Barra superior */}
       <header className="border-b border-[#E6D9C8] bg-[#FFFFFF]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-3.5">
@@ -414,35 +454,33 @@ export function PublicPresentationClient() {
               {isPlaying ? (
                 <>
                   <Pause className="h-4 w-4" />
-                  Pausar Modo Vídeo
+                  Pausar
                 </>
               ) : (
                 <>
                   <Play className="h-4 w-4" />
-                  Modo Vídeo Narrado
+                  Assistir Apresentação (Modo Vídeo)
                 </>
               )}
             </button>
 
-            {speechSupported ? (
-              <button
-                type="button"
-                onClick={() => setIsVoiceEnabled((prev) => !prev)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3.5 py-2 text-xs font-semibold text-[#3E2723] transition hover:bg-[#EFE6DA] sm:text-sm"
-              >
-                {isVoiceEnabled ? (
-                  <>
-                    <Volume2 className="h-4 w-4 text-[#7C4A21]" />
-                    Narração Ativa
-                  </>
-                ) : (
-                  <>
-                    <VolumeX className="h-4 w-4 text-[#8D6E63]" />
-                    Sem Voz (12s/slide)
-                  </>
-                )}
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={handleToggleVoice}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3.5 py-2 text-xs font-semibold text-[#3E2723] transition hover:bg-[#EFE6DA] sm:text-sm"
+            >
+              {isVoiceEnabled ? (
+                <>
+                  <Volume2 className="h-4 w-4 text-[#7C4A21]" />
+                  Voz Neural Ativa
+                </>
+              ) : (
+                <>
+                  <VolumeX className="h-4 w-4 text-[#8D6E63]" />
+                  Mudo (12s/slide)
+                </>
+              )}
+            </button>
 
             <Link
               href="/login/happydog-homolog"
@@ -458,6 +496,14 @@ export function PublicPresentationClient() {
       {/* Conteúdo do slide */}
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-5 py-8">
         <div className="rounded-3xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-sm sm:p-10">
+          {/* Barra de progresso do slide em tempo real */}
+          <div className="mb-5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE6DA]">
+            <div
+              className="h-full rounded-full bg-[#7C4A21] transition-[width] duration-150 ease-linear"
+              style={{ width: `${slideProgress}%` }}
+            />
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF6F0] px-3.5 py-1 text-xs font-bold text-[#7C4A21]">
               <Sparkles className="h-3.5 w-3.5" />
@@ -498,7 +544,7 @@ export function PublicPresentationClient() {
                       <PawPrint className="h-10 w-10" />
                     </div>
                     <span className="text-xs font-bold text-[#3E2723]">
-                      PetFlow V2
+                      PetFlow
                     </span>
                   </div>
 

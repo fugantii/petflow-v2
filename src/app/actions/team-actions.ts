@@ -49,10 +49,22 @@ const saveBranchSchema = z.object({
     .union([z.coerce.number().min(-180).max(180), z.literal(""), z.null()])
     .optional()
     .transform((v) => (v === "" ? null : v)),
+  geofenceRadiusMeters: z.coerce
+    .number()
+    .int()
+    .min(20, "Raio do geofencing deve ser de no mínimo 20 metros.")
+    .max(5000, "Raio do geofencing deve ser de no máximo 5000 metros.")
+    .optional(),
   closingTime: z
     .string()
     .trim()
     .regex(timeRegex, "Horário de fechamento inválido (HH:MM)."),
+  lateFeeToleranceMinutes: z.coerce
+    .number()
+    .int()
+    .min(0, "Tolerância de atraso não pode ser negativa.")
+    .max(120, "Tolerância máxima é de 120 minutos.")
+    .optional(),
   lateFeePerBlock: z.coerce
     .number()
     .min(0, "Taxa de atraso não pode ser negativa."),
@@ -358,7 +370,13 @@ export async function saveBranchAction(
         phone: data.phone || null,
         latitude: data.latitude ?? null,
         longitude: data.longitude ?? null,
+        ...(data.geofenceRadiusMeters !== undefined
+          ? { geofenceRadiusMeters: data.geofenceRadiusMeters }
+          : {}),
         closingTime: data.closingTime,
+        ...(data.lateFeeToleranceMinutes !== undefined
+          ? { lateFeeToleranceMinutes: data.lateFeeToleranceMinutes }
+          : {}),
         lateFeePerBlock: data.lateFeePerBlock,
         maxDaycareCapacity: data.maxDaycareCapacity,
         maxHotelCapacity: data.maxHotelCapacity,
@@ -393,7 +411,13 @@ export async function saveBranchAction(
       phone: data.phone || null,
       ...(data.latitude !== undefined ? { latitude: data.latitude } : {}),
       ...(data.longitude !== undefined ? { longitude: data.longitude } : {}),
+      ...(data.geofenceRadiusMeters !== undefined
+        ? { geofenceRadiusMeters: data.geofenceRadiusMeters }
+        : {}),
       closingTime: data.closingTime,
+      ...(data.lateFeeToleranceMinutes !== undefined
+        ? { lateFeeToleranceMinutes: data.lateFeeToleranceMinutes }
+        : {}),
       lateFeePerBlock: data.lateFeePerBlock,
       ...(data.lateFeeBlockMinutes !== undefined
         ? { lateFeeBlockMinutes: data.lateFeeBlockMinutes }

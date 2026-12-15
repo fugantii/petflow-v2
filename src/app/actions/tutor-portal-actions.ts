@@ -280,6 +280,7 @@ export async function confirmGateArrivalAction(
   const { startOfDay, endOfDay } = getSaoPauloDayBounds(todaySP);
 
   let calculatedDistanceMeters: number | null = null;
+  let geofenceRadiusMeters = 200;
   if (
     parsed.data.viaGps &&
     parsed.data.latitude != null &&
@@ -287,8 +288,15 @@ export async function confirmGateArrivalAction(
   ) {
     const branch = await prisma.branch.findFirst({
       where: { id: presentDogs[0].branchId, tenantId: access.tenantId },
-      select: { latitude: true, longitude: true },
+      select: {
+        latitude: true,
+        longitude: true,
+        geofenceRadiusMeters: true,
+      },
     });
+    if (branch?.geofenceRadiusMeters) {
+      geofenceRadiusMeters = branch.geofenceRadiusMeters;
+    }
     if (branch?.latitude != null && branch?.longitude != null) {
       calculatedDistanceMeters = calculateHaversineDistanceMeters(
         parsed.data.latitude,
@@ -359,7 +367,11 @@ export async function confirmGateArrivalAction(
   return {
     ok: true,
     distanceMeters: calculatedDistanceMeters,
-    message: `Portaria avisada! Nossa equipe já está preparando ${dogNames}.`,
+    message:
+      calculatedDistanceMeters !== null &&
+      calculatedDistanceMeters > geofenceRadiusMeters
+        ? `Portaria avisada! Distância estimada de ${calculatedDistanceMeters} m (fora do raio de ${geofenceRadiusMeters} m), equipe preparando ${dogNames}.`
+        : `Portaria avisada! Nossa equipe já está preparando ${dogNames}.`,
   };
 }
 

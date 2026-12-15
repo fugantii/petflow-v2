@@ -40,8 +40,14 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
       ? String(branch.longitude)
       : ""
   );
+  const [geofenceRadiusMeters, setGeofenceRadiusMeters] = useState(
+    String(branch.geofenceRadiusMeters ?? 200)
+  );
   const [geoLoading, setGeoLoading] = useState(false);
   const [closingTime, setClosingTime] = useState(branch.closingTime);
+  const [lateFeeToleranceMinutes, setLateFeeToleranceMinutes] = useState(
+    String(branch.lateFeeToleranceMinutes ?? 10)
+  );
   const [lateFeePerBlock, setLateFeePerBlock] = useState(
     String(branch.lateFeePerBlock)
   );
@@ -133,7 +139,9 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
         phone,
         latitude: latitude.trim() === "" ? null : Number(latitude),
         longitude: longitude.trim() === "" ? null : Number(longitude),
+        geofenceRadiusMeters: Number(geofenceRadiusMeters),
         closingTime,
+        lateFeeToleranceMinutes: Number(lateFeeToleranceMinutes),
         lateFeePerBlock: Number(lateFeePerBlock),
         lateFeeBlockMinutes: Number(lateFeeBlockMinutes),
         price1xWeek: Number(price1xWeek),
@@ -255,7 +263,7 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
             <Clock className="h-4 w-4" />
             Fechamento & Taxa de Atraso
           </h3>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
                 Horário de Fechamento *
@@ -265,6 +273,20 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
                 required
                 value={closingTime}
                 onChange={(e) => setClosingTime(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Tolerância Atraso (min) *
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="120"
+                required
+                value={lateFeeToleranceMinutes}
+                onChange={(e) => setLateFeeToleranceMinutes(e.target.value)}
                 className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
               />
             </div>
@@ -524,7 +546,7 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
           <p className="mb-4 text-xs text-[#6D4C41]">
             Utilizada apenas para confirmar quando o tutor clica em &quot;Cheguei na Portaria&quot; no Portal do Tutor (sem rastreamento em segundo plano).
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
                 Latitude
@@ -548,6 +570,20 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
                 placeholder="-46.633308"
                 value={longitude}
                 onChange={(e) => setLongitude(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Raio Geofencing (metros)
+              </label>
+              <input
+                type="number"
+                min="20"
+                max="5000"
+                required
+                value={geofenceRadiusMeters}
+                onChange={(e) => setGeofenceRadiusMeters(e.target.value)}
                 className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
               />
             </div>

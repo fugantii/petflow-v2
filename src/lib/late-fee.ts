@@ -13,6 +13,7 @@ export interface LateFeeEvaluation {
   closingTime: string;
   checkoutTimeSP: string;
   lateMinutes: number;
+  lateFeeToleranceMinutes: number;
   lateFeeBlockMinutes: number;
   lateFeePerBlock: number;
   blocksCount: number;
@@ -48,6 +49,7 @@ export async function evaluateCheckoutLateFee(params: {
       where: { id: params.branchId, tenantId: params.tenantId },
       select: {
         closingTime: true,
+        lateFeeToleranceMinutes: true,
         lateFeeBlockMinutes: true,
         lateFeePerBlock: true,
       },
@@ -78,6 +80,10 @@ export async function evaluateCheckoutLateFee(params: {
   ]);
 
   const closingTime = normalizeTimeHHMM(branch?.closingTime) ?? "19:00";
+  const lateFeeToleranceMinutes = Math.max(
+    0,
+    branch?.lateFeeToleranceMinutes ?? 10
+  );
   const lateFeeBlockMinutes = Math.max(1, branch?.lateFeeBlockMinutes ?? 30);
   const lateFeePerBlock = Number(branch?.lateFeePerBlock ?? 0);
 
@@ -86,7 +92,9 @@ export async function evaluateCheckoutLateFee(params: {
 
   const closingMinutes = timeHHMMToMinutes(closingTime);
   const checkoutMinutes = timeHHMMToMinutes(checkoutTimeSP);
-  const lateMinutes = Math.max(0, checkoutMinutes - closingMinutes);
+  const rawLateMinutes = Math.max(0, checkoutMinutes - closingMinutes);
+  const lateMinutes =
+    rawLateMinutes > lateFeeToleranceMinutes ? rawLateMinutes : 0;
   const isAfterClosing = lateMinutes > 0;
 
   if (!isAfterClosing) {
@@ -95,6 +103,7 @@ export async function evaluateCheckoutLateFee(params: {
       closingTime,
       checkoutTimeSP,
       lateMinutes: 0,
+      lateFeeToleranceMinutes,
       lateFeeBlockMinutes,
       lateFeePerBlock,
       blocksCount: 0,
@@ -105,7 +114,10 @@ export async function evaluateCheckoutLateFee(params: {
       exemptByBenefit,
       primaryTutorId: primaryTutor?.id ?? null,
       primaryTutorName: primaryTutor?.name ?? null,
-      summaryMessage: null,
+      summaryMessage:
+        rawLateMinutes > 0
+          ? `Saída dentro da tolerância de ${lateFeeToleranceMinutes} min após ${closingTime} (sem cobrança de atraso).`
+          : null,
     };
   }
 
@@ -114,10 +126,15 @@ export async function evaluateCheckoutLateFee(params: {
   if (gateNotice?.arrivedAtGateAt) {
     arrivedAtGateTimeSP = formatTimeSP(gateNotice.arrivedAtGateAt);
     const gateMinutes = timeHHMMToMinutes(arrivedAtGateTimeSP);
-    arrivedBeforeClosing = gateMinutes <= closingMinutes;
+    arrivedBeforeClosing =
+      gateMinutes <= closingMinutes + lateFeeToleranceMinutes;
   }
 
-  const blocksCount = Math.ceil(lateMinutes / lateFeeBlockMinutes);
+  const chargeableMinutes = Math.max(
+    1,
+    rawLateMinutes - lateFeeToleranceMinutes
+  );
+  const blocksCount = Math.ceil(chargeableMinutes / lateFeeBlockMinutes);
   const calculatedAmount =
     lateFeePerBlock > 0 ? roundCurrency(blocksCount * lateFeePerBlock) : 0;
 
@@ -127,6 +144,7 @@ export async function evaluateCheckoutLateFee(params: {
       closingTime,
       checkoutTimeSP,
       lateMinutes,
+      lateFeeToleranceMinutes,
       lateFeeBlockMinutes,
       lateFeePerBlock,
       blocksCount,
@@ -147,6 +165,7 @@ export async function evaluateCheckoutLateFee(params: {
       closingTime,
       checkoutTimeSP,
       lateMinutes,
+      lateFeeToleranceMinutes,
       lateFeeBlockMinutes,
       lateFeePerBlock,
       blocksCount,
@@ -167,6 +186,7 @@ export async function evaluateCheckoutLateFee(params: {
     closingTime,
     checkoutTimeSP,
     lateMinutes,
+    lateFeeToleranceMinutes,
     lateFeeBlockMinutes,
     lateFeePerBlock,
     blocksCount,
@@ -179,7 +199,7 @@ export async function evaluateCheckoutLateFee(params: {
     primaryTutorName: primaryTutor?.name ?? null,
     summaryMessage:
       calculatedAmount > 0
-        ? `Atraso de ${lateMinutes} min após ${closingTime} (${blocksCount} bloco(s) de ${lateFeeBlockMinutes} min).`
+        ? `Atraso de ${lateMinutes} min após ${closingTime} (tolerância ${lateFeeToleranceMinutes} min; ${blocksCount} bloco(s) de ${lateFeeBlockMinutes} min).`
         : `Saída registrada ${lateMinutes} min após o fechamento (${closingTime}). Taxa por bloco configurada em R$ 0,00.`,
   };
 }

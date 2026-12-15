@@ -48,7 +48,9 @@ export interface BranchItem {
   phone: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  geofenceRadiusMeters?: number;
   closingTime: string;
+  lateFeeToleranceMinutes?: number;
   lateFeePerBlock: number;
   lateFeeBlockMinutes?: number;
   price1xWeek?: number;

@@ -86,6 +86,7 @@ export interface TutorDogCardData {
   branchName: string;
   branchLatitude: number | null;
   branchLongitude: number | null;
+  branchGeofenceRadiusMeters: number;
   todayStatus: "HOTEL" | "DAYCARE" | "CHECKED_OUT" | "HOME";
   todayDiary: {
     status: string;
@@ -183,6 +184,7 @@ interface TutorPortalClientProps {
   todaySP: string;
   currentMonthSP: string;
   tenantName: string;
+  requiresLgpdAcceptance: boolean;
   hasExemptBenefit: boolean;
   dogs: TutorDogCardData[];
   activePickupNotices: TutorActivePickupNotice[];
@@ -265,6 +267,7 @@ export function TutorPortalClient({
   todaySP,
   currentMonthSP,
   tenantName,
+  requiresLgpdAcceptance,
   hasExemptBenefit,
   dogs,
   activePickupNotices,
@@ -302,6 +305,10 @@ export function TutorPortalClient({
   const [estimatedTime, setEstimatedTime] = useState<string>(
     ESTIMATED_OPTIONS[0]
   );
+
+  const [lgpdAccepted, setLgpdAccepted] = useState(!requiresLgpdAcceptance);
+  const [acceptingLgpd, setAcceptingLgpd] = useState(false);
+  const [lgpdAcceptError, setLgpdAcceptError] = useState<string | null>(null);
 
   // Modal LGPD de Portaria GPS
   const [isLgpdModalOpen, setIsLgpdModalOpen] = useState(false);
@@ -445,6 +452,31 @@ export function TutorPortalClient({
     setIsLgpdModalOpen(true);
   }
 
+  async function handleAcceptLgpd() {
+    setAcceptingLgpd(true);
+    setLgpdAcceptError(null);
+    try {
+      const response = await fetch("/api/user/accept-lgpd", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accepted: true }),
+      });
+      const data = (await response.json()) as { ok?: boolean; error?: string };
+      if (!response.ok || !data.ok) {
+        setLgpdAcceptError(
+          data.error ?? "Não foi possível registrar seu aceite agora."
+        );
+        return;
+      }
+      setLgpdAccepted(true);
+      router.refresh();
+    } catch {
+      setLgpdAcceptError("Falha de conexão ao registrar aceite. Tente novamente.");
+    } finally {
+      setAcceptingLgpd(false);
+    }
+  }
+
   function submitGateArrival(
     viaGps: boolean,
     coords?: { latitude: number; longitude: number } | null
@@ -498,7 +530,8 @@ export function TutorPortalClient({
             firstSelected.branchLatitude,
             firstSelected.branchLongitude
           );
-          if (dist > 500) {
+          const radiusMeters = firstSelected.branchGeofenceRadiusMeters ?? 200;
+          if (dist > radiusMeters) {
             setGpsWarning({
               distanceLabel: formatDistanceLabel(dist),
               coords,
@@ -1645,6 +1678,98 @@ export function TutorPortalClient({
         </div>
       ) : null}
       </div>
+
+      {/* ==================================================================== */}
+      {/* MODAL OBRIGATÓRIO DE ACEITE LGPD & TERMOS (PRIMEIRO ACESSO)          */}
+      {/* ==================================================================== */}
+      {!lgpdAccepted ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="lgpd-consent-title"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm print:hidden"
+        >
+          <div className="w-full max-w-lg rounded-3xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-2xl sm:p-8">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#7C4A21] text-white">
+                <ShieldCheck className="h-6 w-6" />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#7C4A21]">
+                  Conformidade LGPD • Lei nº 13.709/2018
+                </p>
+                <h2
+                  id="lgpd-consent-title"
+                  className="text-lg font-bold text-[#3E2723]"
+                >
+                  Política de Privacidade & Termos de Uso
+                </h2>
+              </div>
+            </div>
+
+            <div className="mt-5 space-y-3 rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-4 text-xs leading-relaxed text-[#3E2723]">
+              <p>
+                Para acessar o Portal do Tutor da{" "}
+                <strong>{tenantName}</strong> na plataforma{" "}
+                <strong>PetFlow</strong>, confirme seu acordo com nossas
+                práticas de proteção de dados:
+              </p>
+              <ul className="list-disc space-y-1.5 pl-4 text-[#5D4037]">
+                <li>
+                  <strong>Isolamento por Unidade:</strong> seus dados e os dos
+                  seus cães são isolados exclusivamente para esta creche.
+                </li>
+                <li>
+                  <strong>Portaria GPS sem Rastreamento:</strong> a localização
+                  só é consultada pontualmente se você clicar em{" "}
+                  <em>&quot;Cheguei na Portaria&quot;</em>, com opção manual sem
+                  GPS.
+                </li>
+                <li>
+                  <strong>Segurança Jurídica:</strong> assinaturas de contratos
+                  registram data, hora e IP da sessão para autenticidade.
+                </li>
+              </ul>
+              <div className="flex flex-wrap gap-4 pt-1 font-semibold text-[#7C4A21]">
+                <a
+                  href="/privacidade"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline hover:text-[#653B19]"
+                >
+                  Ler Política de Privacidade (LGPD)
+                </a>
+                <a
+                  href="/termos"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline hover:text-[#653B19]"
+                >
+                  Ler Termos de Uso
+                </a>
+              </div>
+            </div>
+
+            {lgpdAcceptError ? (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-800">
+                {lgpdAcceptError}
+              </div>
+            ) : null}
+
+            <button
+              type="button"
+              disabled={acceptingLgpd}
+              onClick={handleAcceptLgpd}
+              className="mt-5 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#7C4A21] px-5 py-3.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#653B19] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              {acceptingLgpd
+                ? "Registrando aceite..."
+                : "Li e aceito os Termos de Uso e Política de Privacidade (LGPD)"}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* ==================================================================== */}
       {/* MODAL DE LEITURA, ASSINATURA DIGITAL COM IP & IMPRESSÃO PDF          */}

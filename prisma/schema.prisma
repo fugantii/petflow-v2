@@ -158,7 +158,9 @@ model Branch {
   phone                       String?
   latitude                    Float?
   longitude                   Float?
+  geofenceRadiusMeters        Int     @default(200)
   closingTime                 String  @default("19:00")
+  lateFeeToleranceMinutes     Int     @default(10)
   lateFeePerBlock             Decimal @default(0) @db.Decimal(10, 2)
   lateFeeBlockMinutes         Int     @default(30)
   price1xWeek                 Decimal @default(350) @db.Decimal(10, 2)

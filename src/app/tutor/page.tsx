@@ -105,6 +105,7 @@ export default async function TutorPortalPage() {
                     name: true,
                     latitude: true,
                     longitude: true,
+                    geofenceRadiusMeters: true,
                   },
                 },
                 vaccineRecords: {
@@ -364,6 +365,7 @@ export default async function TutorPortalPage() {
       branchName: dog.branch.name,
       branchLatitude: dog.branch.latitude,
       branchLongitude: dog.branch.longitude,
+      branchGeofenceRadiusMeters: dog.branch.geofenceRadiusMeters,
       todayStatus,
       todayDiary: todayDiary
         ? {
@@ -587,6 +589,7 @@ export default async function TutorPortalPage() {
           todaySP={todaySP}
           currentMonthSP={currentMonthSP}
           tenantName={ctx.tenant?.name ?? "PetFlow"}
+          requiresLgpdAcceptance={!ctx.isSuperAdmin && !ctx.lgpdAcceptedAt}
           hasExemptBenefit={hasExemptBenefit}
           dogs={dogs}
           activePickupNotices={activePickupNotices}
