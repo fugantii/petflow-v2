@@ -119,8 +119,10 @@ const SILENT_SLIDE_DURATION_MS = 12_000;
 export function PublicPresentationClient() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isSingleSlidePlaying, setIsSingleSlidePlaying] = useState(false);
   const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
   const [slideProgress, setSlideProgress] = useState(0);
+  const [audioError, setAudioError] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -156,6 +158,41 @@ export function PublicPresentationClient() {
     setSlideProgress(0);
   }
 
+  async function playSlideAudio(slideIndex: number, expectedSession: number) {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const targetUrl = `/audio/apresentacao/slide-${slideIndex + 1}.mp3`;
+    setAudioError(null);
+    setSlideProgress(0);
+
+    try {
+      audio.pause();
+      audio.src = targetUrl;
+      audio.muted = false;
+      audio.volume = 1;
+      audio.currentTime = 0;
+      audio.load();
+      await audio.play();
+    } catch (err) {
+      if (expectedSession !== playbackSessionRef.current) {
+        return;
+      }
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      const reason =
+        err instanceof Error && err.message
+          ? err.message
+          : "O navegador bloqueou ou não conseguiu reproduzir o áudio.";
+      setAudioError(
+        `Não foi possível reproduzir a narração deste slide (${reason}). Clique em "Ouvir / Pausar narração" para tentar novamente.`
+      );
+      setIsPlaying(false);
+      setIsSingleSlidePlaying(false);
+    }
+  }
+
   useEffect(() => {
     return () => {
       playbackSessionRef.current += 1;
@@ -166,6 +203,13 @@ export function PublicPresentationClient() {
 
   useEffect(() => {
     clearTimers();
+
+    if (isSingleSlidePlaying) {
+      return () => {
+        clearTimers();
+      };
+    }
+
     const mySession = ++playbackSessionRef.current;
 
     if (!isPlaying) {
@@ -209,34 +253,17 @@ export function PublicPresentationClient() {
       return;
     }
 
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const targetSrc = `/audio/apresentacao/slide-${currentSlide + 1}.mp3`;
-    audio.pause();
-    audio.src = targetSrc;
-    audio.currentTime = 0;
-    setSlideProgress(0);
-
-    const playPromise = audio.play();
-    if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {
-        // Caso o navegador bloqueie autoplay inesperado, mantém estado pausado com segurança
-        if (mySession === playbackSessionRef.current) {
-          setIsPlaying(false);
-        }
-      });
-    }
+    void playSlideAudio(currentSlide, mySession);
 
     return () => {
       clearTimers();
     };
-  }, [currentSlide, isPlaying, isVoiceEnabled]);
+  }, [currentSlide, isPlaying, isVoiceEnabled, isSingleSlidePlaying]);
 
   const slide = SLIDES[currentSlide];
 
   function handleAudioTimeUpdate() {
-    if (!isPlaying || !isVoiceEnabled) return;
+    if ((!isPlaying && !isSingleSlidePlaying) || !isVoiceEnabled) return;
     const audio = audioRef.current;
     if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) {
       return;
@@ -246,6 +273,12 @@ export function PublicPresentationClient() {
   }
 
   function handleAudioEnded() {
+    if (isSingleSlidePlaying) {
+      setIsSingleSlidePlaying(false);
+      setSlideProgress(0);
+      return;
+    }
+
     if (!isPlaying || !isVoiceEnabled) return;
     const mySession = playbackSessionRef.current;
     setSlideProgress(100);
@@ -258,15 +291,29 @@ export function PublicPresentationClient() {
         setSlideProgress(0);
         return;
       }
-      setCurrentSlide((prev) => Math.min(SLIDES.length - 1, prev + 1));
+      const nextSlide = Math.min(SLIDES.length - 1, currentSlide + 1);
+      activeSlideInClickRef.current = nextSlide;
+      setCurrentSlide(nextSlide);
+      void playSlideAudio(nextSlide, mySession);
     }, 1000);
+  }
+
+  function handleAudioError() {
+    if (!isPlaying && !isSingleSlidePlaying) return;
+    setAudioError(
+      `Falha ao carregar o arquivo de áudio do slide ${currentSlide + 1}. Verifique sua conexão e tente novamente.`
+    );
+    setIsPlaying(false);
+    setIsSingleSlidePlaying(false);
   }
 
   function goToSlide(index: number) {
     const safe = Math.max(0, Math.min(SLIDES.length - 1, index));
     clearTimers();
     resetAudioElement();
+    setAudioError(null);
     setSlideProgress(0);
+    setIsSingleSlidePlaying(false);
     activeSlideInClickRef.current = null;
     setCurrentSlide(safe);
   }
@@ -275,29 +322,20 @@ export function PublicPresentationClient() {
     if (isPlaying) {
       stopPlayback();
       setIsPlaying(false);
+      setIsSingleSlidePlaying(false);
       return;
     }
 
     const targetSlide = currentSlide === SLIDES.length - 1 ? 0 : currentSlide;
     clearTimers();
+    setAudioError(null);
     setSlideProgress(0);
+    setIsVoiceEnabled(true);
+    setIsSingleSlidePlaying(false);
 
-    if (isVoiceEnabled && audioRef.current) {
-      const audio = audioRef.current;
-      audio.pause();
-      audio.src = `/audio/apresentacao/slide-${targetSlide + 1}.mp3`;
-      audio.currentTime = 0;
-      activeSlideInClickRef.current = targetSlide;
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === "function") {
-        playPromise.catch(() => {
-          activeSlideInClickRef.current = null;
-          setIsPlaying(false);
-        });
-      }
-    } else {
-      activeSlideInClickRef.current = null;
-    }
+    const session = ++playbackSessionRef.current;
+    activeSlideInClickRef.current = targetSlide;
+    void playSlideAudio(targetSlide, session);
 
     if (targetSlide !== currentSlide) {
       setCurrentSlide(targetSlide);
@@ -305,10 +343,30 @@ export function PublicPresentationClient() {
     setIsPlaying(true);
   }
 
+  function handleToggleSingleSlideAudio() {
+    if (isSingleSlidePlaying || (isPlaying && isVoiceEnabled)) {
+      stopPlayback();
+      setIsPlaying(false);
+      setIsSingleSlidePlaying(false);
+      return;
+    }
+
+    clearTimers();
+    setAudioError(null);
+    setIsPlaying(false);
+    setIsVoiceEnabled(true);
+    setIsSingleSlidePlaying(true);
+    const session = ++playbackSessionRef.current;
+    activeSlideInClickRef.current = currentSlide;
+    void playSlideAudio(currentSlide, session);
+  }
+
   function handleToggleVoice() {
     clearTimers();
     resetAudioElement();
+    setAudioError(null);
     setSlideProgress(0);
+    setIsSingleSlidePlaying(false);
     activeSlideInClickRef.current = null;
     setIsVoiceEnabled((prev) => !prev);
   }
@@ -422,6 +480,7 @@ export function PublicPresentationClient() {
         preload="auto"
         onTimeUpdate={handleAudioTimeUpdate}
         onEnded={handleAudioEnded}
+        onError={handleAudioError}
       />
 
       {/* Barra superior */}
@@ -509,10 +568,35 @@ export function PublicPresentationClient() {
               <Sparkles className="h-3.5 w-3.5" />
               {slide.tag}
             </span>
-            <span className="text-xs font-semibold text-[#6D4C41]">
-              Slide {currentSlide + 1} de {SLIDES.length}
-            </span>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleToggleSingleSlideAudio}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3 py-1.5 text-xs font-semibold text-[#7C4A21] transition hover:bg-[#EFE6DA]"
+              >
+                {isSingleSlidePlaying || (isPlaying && isVoiceEnabled) ? (
+                  <>
+                    <Pause className="h-3.5 w-3.5" />
+                    Ouvir / Pausar narração
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5" />
+                    Ouvir / Pausar narração
+                  </>
+                )}
+              </button>
+              <span className="text-xs font-semibold text-[#6D4C41]">
+                Slide {currentSlide + 1} de {SLIDES.length}
+              </span>
+            </div>
           </div>
+
+          {audioError ? (
+            <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-950">
+              {audioError}
+            </div>
+          ) : null}
 
           {slide.id === 1 ? (
             <div className="mt-6 grid items-center gap-8 lg:grid-cols-12">

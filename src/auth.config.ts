@@ -16,6 +16,8 @@ const PUBLIC_PREFIX_ROUTES = [
   "/redefinir-senha/",
   "/apresentacao/",
   "/api/auth/",
+  "/audio/",
+  "/images/",
 ];
 
 export function isPublicRoute(pathname: string): boolean {
@@ -37,7 +39,11 @@ export const authConfig: NextAuthConfig = {
     authorized({ auth, request: { nextUrl } }) {
       const { pathname } = nextUrl;
 
-      if (isPublicRoute(pathname)) {
+      if (
+        pathname.startsWith("/audio/") ||
+        pathname.startsWith("/images/") ||
+        isPublicRoute(pathname)
+      ) {
         return true;
       }
 
