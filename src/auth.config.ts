@@ -1,0 +1,66 @@
+import type { NextAuthConfig } from "next-auth";
+import type { UserRole } from "@prisma/client";
+
+const PUBLIC_EXACT_ROUTES = new Set([
+  "/login",
+  "/apresentacao",
+  "/privacidade",
+  "/termos",
+  "/api/health",
+]);
+
+const PUBLIC_PREFIX_ROUTES = [
+  "/login/",
+  "/apresentacao/",
+  "/api/auth/",
+];
+
+export function isPublicRoute(pathname: string): boolean {
+  if (PUBLIC_EXACT_ROUTES.has(pathname)) {
+    return true;
+  }
+  return PUBLIC_PREFIX_ROUTES.some((prefix) => pathname.startsWith(prefix));
+}
+
+export const authConfig: NextAuthConfig = {
+  pages: {
+    signIn: "/login",
+  },
+  session: {
+    strategy: "jwt",
+  },
+  providers: [],
+  callbacks: {
+    authorized({ auth, request: { nextUrl } }) {
+      const { pathname } = nextUrl;
+
+      if (isPublicRoute(pathname)) {
+        return true;
+      }
+
+      return Boolean(auth?.user);
+    },
+    jwt({ token, user }) {
+      if (user) {
+        token.id = user.id as string;
+        token.tenantId = user.tenantId ?? null;
+        token.role = user.role;
+        token.jobRoles = user.jobRoles ?? [];
+        token.allowedBranchIds = user.allowedBranchIds ?? [];
+        token.isAlsoTutor = Boolean(user.isAlsoTutor);
+      }
+      return token;
+    },
+    session({ session, token }) {
+      if (session.user) {
+        session.user.id = token.id as string;
+        session.user.tenantId = (token.tenantId as string | null) ?? null;
+        session.user.role = token.role as UserRole;
+        session.user.jobRoles = (token.jobRoles as string[]) ?? [];
+        session.user.allowedBranchIds = (token.allowedBranchIds as string[]) ?? [];
+        session.user.isAlsoTutor = Boolean(token.isAlsoTutor);
+      }
+      return session;
+    },
+  },
+};

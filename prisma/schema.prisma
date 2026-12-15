@@ -1,0 +1,608 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum PlanType {
+  ESSENTIAL
+  PRO
+  ENTERPRISE
+  PILOT
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  TENANT_ADMIN
+  MANAGER
+  STAFF
+  TUTOR
+}
+
+enum DogSize {
+  SMALL
+  MEDIUM
+  LARGE
+}
+
+enum AttendanceModality {
+  DAYCARE
+  EXTRA
+  REPLACEMENT
+  ADAPTATION
+  HOTEL
+}
+
+enum AttendanceStatus {
+  EXPECTED
+  PRESENT
+  CHECKED_OUT
+  ABSENT
+}
+
+enum MedicationFormType {
+  GOTAS
+  COMPRIMIDO
+}
+
+enum HotelReservationStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELED
+}
+
+enum BathStatus {
+  REQUESTED
+  SCHEDULED
+  CALLED_TO_TV
+  IN_PROGRESS
+  DONE
+  CANCELED
+}
+
+enum ContractType {
+  INITIAL
+  ADDENDUM
+}
+
+enum ContractStatus {
+  PENDING_SIGNATURE
+  SIGNED
+  CANCELED
+}
+
+enum LedgerCategory {
+  MONTHLY
+  EXTRA_DAY
+  HOTEL
+  BATH
+  STORE
+  LATE_FEE
+  DISCOUNT
+}
+
+enum LedgerStatus {
+  OPEN
+  PAID
+  EXEMPT
+  WAIVED
+}
+
+enum ExpenseStatus {
+  PAID
+  PENDING
+}
+
+enum PayrollStatus {
+  PENDING
+  PAID
+}
+
+enum MessageChannel {
+  TUTOR_DIRECT
+  ANNOUNCEMENT
+  STAFF_INTERNAL
+}
+
+// ============================================================================
+// 1. MULTI-TENANT & FILIAIS
+// ============================================================================
+
+model Tenant {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique
+  logoUrl       String?
+  plan          PlanType @default(ESSENTIAL)
+  activeModules String[] @default([])
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  branches           Branch[]
+  users              User[]
+  tutors             Tutor[]
+  coTutors           CoTutor[]
+  dogs               Dog[]
+  dogTutorLinks      DogTutorLink[]
+  vaccineRecords     VaccineRecord[]
+  attendances        Attendance[]
+  medicationItems    StayMedicationItem[]
+  medicationDoseLogs StayMedicationDoseLog[]
+  hotelReservations  HotelReservation[]
+  bathAppointments   BathAppointment[]
+  pickupNotices      PickupNotice[]
+  contracts          Contract[]
+  ledgerEntries      LedgerEntry[]
+  expenseEntries     ExpenseEntry[]
+  payrollRecords     StaffPayrollRecord[]
+  messages           Message[]
+}
+
+model Branch {
+  id                          String  @id @default(cuid())
+  tenantId                    String
+  name                        String
+  address                     String?
+  phone                       String?
+  latitude                    Float?
+  longitude                   Float?
+  closingTime                 String  @default("19:00")
+  lateFeePerBlock             Decimal @default(0) @db.Decimal(10, 2)
+  breakfastTime               String  @default("08:30")
+  lunchTime                   String  @default("12:00")
+  dinnerTime                  String  @default("18:00")
+  medicationAdminAlertMinutes Int     @default(60)
+  mealAdminAlertMinutes       Int     @default(120)
+  maxDaycareCapacity          Int     @default(30)
+  maxHotelCapacity            Int     @default(15)
+
+  tenant             Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tutors             Tutor[]
+  dogs               Dog[]
+  attendances        Attendance[]
+  medicationItems    StayMedicationItem[]
+  medicationDoseLogs StayMedicationDoseLog[]
+  hotelReservations  HotelReservation[]
+  bathAppointments   BathAppointment[]
+  pickupNotices      PickupNotice[]
+  contracts          Contract[]
+  ledgerEntries      LedgerEntry[]
+  expenseEntries     ExpenseEntry[]
+  payrollRecords     StaffPayrollRecord[]
+  messages           Message[]
+
+  @@index([tenantId])
+}
+
+// ============================================================================
+// 2. USUÁRIOS, FUNÇÕES MÚLTIPLAS & PERFIL HÍBRIDO
+// ============================================================================
+
+model User {
+  id                    String    @id @default(cuid())
+  tenantId              String?
+  name                  String
+  email                 String    @unique
+  passwordHash          String
+  phone                 String?
+  role                  UserRole  @default(STAFF)
+  jobRoles              String[]  @default([])
+  allowedBranchIds      String[]  @default([])
+  isAlsoTutor           Boolean   @default(false)
+  exemptFromServiceFees Boolean   @default(false)
+  isActive              Boolean   @default(true)
+  lgpdAcceptedAt        DateTime?
+  lgpdAcceptedIp        String?
+  createdAt             DateTime  @default(now())
+
+  tenant         Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tutorProfile   Tutor?
+  coTutorProfile CoTutor?
+  expenseEntries ExpenseEntry[]
+  payrollRecords StaffPayrollRecord[]
+  sentMessages   Message[]
+
+  @@index([tenantId])
+}
+
+// ============================================================================
+// 3. TUTORES, CO-TUTORES & CÃES
+// ============================================================================
+
+model Tutor {
+  id                      String   @id @default(cuid())
+  tenantId                String
+  branchId                String
+  userId                  String?  @unique
+  name                    String
+  email                   String
+  phone                   String
+  cpf                     String?
+  address                 String?
+  authorizedPickups       String?
+  isStaffOrPartnerBenefit Boolean  @default(false)
+  exemptFromServiceFees   Boolean  @default(false)
+  createdAt               DateTime @default(now())
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch            Branch             @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user              User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  coTutors          CoTutor[]
+  dogLinks          DogTutorLink[]
+  hotelReservations HotelReservation[]
+  bathAppointments  BathAppointment[]
+  pickupNotices     PickupNotice[]
+  contracts         Contract[]
+  ledgerEntries     LedgerEntry[]
+  messages          Message[]
+
+  @@index([tenantId, branchId])
+}
+
+model CoTutor {
+  id           String  @id @default(cuid())
+  tenantId     String
+  tutorId      String
+  userId       String? @unique
+  name         String
+  email        String
+  phone        String
+  relationship String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, tutorId])
+}
+
+model Dog {
+  id                  String    @id @default(cuid())
+  tenantId            String
+  branchId            String
+  name                String
+  breed               String
+  size                DogSize   @default(MEDIUM)
+  birthDate           DateTime?
+  photoUrl            String?
+  allergies           String?
+  feedingInstructions String?
+  hasBreakfast        Boolean   @default(false)
+  hasLunch            Boolean   @default(true)
+  hasDinner           Boolean   @default(false)
+  fixedWeekdays       Int[]     @default([])
+  isActive            Boolean   @default(true)
+
+  tenant             Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch             Branch                  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tutorLinks         DogTutorLink[]
+  vaccineRecords     VaccineRecord[]
+  attendances        Attendance[]
+  medicationItems    StayMedicationItem[]
+  medicationDoseLogs StayMedicationDoseLog[]
+  hotelReservations  HotelReservation[]
+  bathAppointments   BathAppointment[]
+  ledgerEntries      LedgerEntry[]
+
+  @@index([tenantId, branchId])
+}
+
+model DogTutorLink {
+  id        String  @id @default(cuid())
+  tenantId  String
+  dogId     String
+  tutorId   String
+  isPrimary Boolean @default(true)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dog    Dog    @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@unique([dogId, tutorId])
+  @@index([tenantId, tutorId])
+}
+
+model VaccineRecord {
+  id            String   @id @default(cuid())
+  tenantId      String
+  dogId         String
+  name          String
+  appliedAt     DateTime
+  expiresAt     DateTime
+  proofUrl      String?
+  verifiedByVet Boolean  @default(false)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dog    Dog    @relation(fields: [dogId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, dogId])
+}
+
+// ============================================================================
+// 4. OPERAÇÃO DIÁRIA (PRESENÇA, CHECK-IN, CHECK-OUT, DIÁRIO & MEDICAÇÕES)
+// ============================================================================
+
+model Attendance {
+  id                           String             @id @default(cuid())
+  tenantId                     String
+  branchId                     String
+  dogId                        String
+  date                         String
+  modality                     AttendanceModality @default(DAYCARE)
+  status                       AttendanceStatus   @default(EXPECTED)
+  checkInAt                    DateTime?
+  checkOutAt                   DateTime?
+  belongings                   String[]           @default([])
+  belongingsNotes              String?
+  tutorInstructions            String?
+  emergencyName                String?
+  emergencyPhone               String?
+  prescriptionAttachmentUrl    String?            @db.Text
+  prescriptionAttachmentName   String?
+  prescriptionAttachmentType   String?
+  breakfastEnabled             Boolean            @default(false)
+  lunchEnabled                 Boolean            @default(true)
+  dinnerEnabled                Boolean            @default(false)
+  breakfastStatus              String?
+  breakfastFilledAt            DateTime?
+  lunchStatus                  String?
+  lunchFilledAt                DateTime?
+  dinnerStatus                 String?
+  dinnerFilledAt               DateTime?
+  stoolStatus                  String?
+  behaviors                    String[]           @default([])
+  diaryNotes                   String?
+  photoOfDayUrl                String?
+  checkoutBelongingsConfirmed  Boolean            @default(false)
+  checkoutConfirmedByName      String?
+  checkoutConfirmedAt          DateTime?
+  adaptationReport             String?
+  adaptationApprovedAt         DateTime?
+
+  tenant             Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch             Branch                  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  dog                Dog                     @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  medicationItems    StayMedicationItem[]
+  medicationDoseLogs StayMedicationDoseLog[]
+
+  @@index([tenantId, branchId, date])
+}
+
+model StayMedicationItem {
+  id             String             @id @default(cuid())
+  tenantId       String
+  branchId       String
+  attendanceId   String
+  dogId          String
+  slotIndex      Int
+  medicationName String
+  timesPerDay    Int
+  schedules      String[]           @default([])
+  formType       MedicationFormType @default(COMPRIMIDO)
+  dosage         String
+  notes          String?
+
+  tenant     Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch     Branch                  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  attendance Attendance              @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  dog        Dog                     @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  doseLogs   StayMedicationDoseLog[]
+
+  @@index([tenantId, branchId])
+  @@index([attendanceId])
+}
+
+model StayMedicationDoseLog {
+  id                 String    @id @default(cuid())
+  tenantId           String
+  branchId           String
+  medicationItemId   String
+  attendanceId       String
+  dogId              String
+  scheduledDate      String
+  scheduledTime      String
+  scheduledDateTime  DateTime
+  administeredAt     DateTime?
+  administeredByName String?
+  adminEscalatedAt   DateTime?
+
+  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch             @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  medicationItem StayMedicationItem @relation(fields: [medicationItemId], references: [id], onDelete: Cascade)
+  attendance     Attendance         @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  dog            Dog                @relation(fields: [dogId], references: [id], onDelete: Cascade)
+
+  @@unique([medicationItemId, scheduledDate, scheduledTime])
+  @@index([tenantId, branchId, scheduledDate])
+}
+
+// ============================================================================
+// 5. HOTEL, BANHO & PORTARIA
+// ============================================================================
+
+model HotelReservation {
+  id           String                 @id @default(cuid())
+  tenantId     String
+  branchId     String
+  dogId        String
+  tutorId      String
+  checkInDate  DateTime
+  checkOutDate DateTime
+  dailyRate    Decimal                @db.Decimal(10, 2)
+  status       HotelReservationStatus @default(PENDING)
+  notes        String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  dog    Dog    @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, branchId])
+}
+
+model BathAppointment {
+  id            String     @id @default(cuid())
+  tenantId      String
+  branchId      String
+  dogId         String
+  tutorId       String
+  scheduledDate String
+  scheduledTime String
+  serviceType   String
+  coatDetails   String?
+  price         Decimal    @db.Decimal(10, 2)
+  status        BathStatus @default(SCHEDULED)
+  calledToTvAt  DateTime?
+  startedAt     DateTime?
+  completedAt   DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  dog    Dog    @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, branchId, scheduledDate])
+}
+
+model PickupNotice {
+  id              String    @id @default(cuid())
+  tenantId        String
+  branchId        String
+  tutorId         String
+  dogIds          String[]  @default([])
+  estimatedTime   String?
+  arrivedAtGate   Boolean   @default(false)
+  arrivedAtGateAt DateTime?
+  viaGps          Boolean   @default(false)
+  dismissedAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, branchId])
+}
+
+// ============================================================================
+// 6. CONTRATOS, FINANCEIRO, LIVRO-CAIXA, RH & COMUNICAÇÃO
+// ============================================================================
+
+model Contract {
+  id            String         @id @default(cuid())
+  tenantId      String
+  branchId      String
+  tutorId       String
+  type          ContractType   @default(INITIAL)
+  title         String
+  contentHtml   String         @db.Text
+  monthlyAmount Decimal        @db.Decimal(10, 2)
+  status        ContractStatus @default(PENDING_SIGNATURE)
+  signedAt      DateTime?
+  signedIp      String?
+  createdAt     DateTime       @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, branchId])
+}
+
+model LedgerEntry {
+  id             String         @id @default(cuid())
+  tenantId       String
+  branchId       String
+  tutorId        String
+  dogId          String?
+  category       LedgerCategory
+  description    String
+  amount         Decimal        @db.Decimal(10, 2)
+  referenceMonth String
+  status         LedgerStatus   @default(OPEN)
+  paidAt         DateTime?
+  createdAt      DateTime       @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  dog    Dog?   @relation(fields: [dogId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, branchId, referenceMonth])
+}
+
+model ExpenseEntry {
+  id              String        @id @default(cuid())
+  tenantId        String
+  branchId        String
+  description     String
+  category        String
+  supplierName    String?
+  amount          Decimal       @db.Decimal(10, 2)
+  expenseDate     DateTime
+  dueDate         DateTime?
+  paymentMethod   String
+  status          ExpenseStatus @default(PAID)
+  receiptUrl      String?       @db.Text
+  notes           String?
+  createdByUserId String
+  createdAt       DateTime      @default(now())
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch    Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  createdBy User   @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, branchId])
+}
+
+model StaffPayrollRecord {
+  id             String        @id @default(cuid())
+  tenantId       String
+  branchId       String
+  userId         String
+  referenceMonth String
+  baseSalary     Decimal       @db.Decimal(10, 2)
+  bonus          Decimal       @default(0) @db.Decimal(10, 2)
+  deductions     Decimal       @default(0) @db.Decimal(10, 2)
+  netAmount      Decimal       @db.Decimal(10, 2)
+  pixKey         String?
+  status         PayrollStatus @default(PENDING)
+  paidAt         DateTime?
+  receiptUrl     String?       @db.Text
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, branchId, referenceMonth])
+}
+
+model Message {
+  id            String         @id @default(cuid())
+  tenantId      String
+  branchId      String
+  channel       MessageChannel
+  tutorId       String?
+  senderUserId  String
+  senderName    String
+  content       String         @db.Text
+  attachmentUrl String?        @db.Text
+  createdAt     DateTime       @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tutor  Tutor? @relation(fields: [tutorId], references: [id], onDelete: SetNull)
+  sender User   @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, branchId, createdAt])
+}
