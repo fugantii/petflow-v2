@@ -1,0 +1,298 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { DogSize } from "@prisma/client";
+import { z } from "zod";
+import { requireScopedAuthContext } from "@/lib/auth-context";
+import { isManagementRole } from "@/lib/constants";
+import { prisma } from "@/lib/prisma";
+
+export interface DogActionResult {
+  ok: boolean;
+  message: string;
+}
+
+const saveDogSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(1, "Informe o nome do cão."),
+  breed: z.string().trim().min(1, "Informe a raça do cão."),
+  size: z.nativeEnum(DogSize),
+  photoUrl: z.string().trim().optional(),
+  allergies: z.string().trim().optional(),
+  fixedWeekdays: z.array(z.number().int().min(1).max(6)).default([]),
+  hasBreakfast: z.boolean().default(false),
+  hasLunch: z.boolean().default(true),
+  hasDinner: z.boolean().default(false),
+  feedingInstructions: z.string().trim().optional(),
+  tutorIds: z
+    .array(z.string().min(1))
+    .min(1, "Vincule pelo menos um tutor ao cão."),
+  isActive: z.boolean().default(true),
+});
+
+const addVaccineSchema = z.object({
+  dogId: z.string().min(1),
+  name: z.string().trim().min(2, "Informe o nome da vacina."),
+  appliedAt: z.string().min(1, "Informe a data de aplicação."),
+  expiresAt: z.string().min(1, "Informe a data de validade."),
+  proofUrl: z.string().trim().optional(),
+  verifiedByVet: z.boolean().default(false),
+});
+
+export async function saveDogAction(
+  payload: z.infer<typeof saveDogSchema>
+): Promise<DogActionResult> {
+  const ctx = await requireScopedAuthContext();
+  if (ctx.role === "TUTOR") {
+    return { ok: false, message: "Sem permissão para gerenciar cães." };
+  }
+
+  const parsed = saveDogSchema.safeParse(payload);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+    };
+  }
+
+  const data = parsed.data;
+  const { tenantId, branchId } = ctx;
+
+  // Valida que todos os tutores pertencem ao mesmo tenant
+  const validTutors = await prisma.tutor.findMany({
+    where: {
+      tenantId,
+      id: { in: data.tutorIds },
+    },
+    select: { id: true },
+  });
+
+  if (validTutors.length !== data.tutorIds.length) {
+    return {
+      ok: false,
+      message: "Um ou mais tutores selecionados não pertencem a esta creche.",
+    };
+  }
+
+  const uniqueWeekdays = Array.from(new Set(data.fixedWeekdays)).sort(
+    (a, b) => a - b
+  );
+
+  if (!data.id) {
+    await prisma.$transaction(async (tx) => {
+      const dog = await tx.dog.create({
+        data: {
+          tenantId,
+          branchId,
+          name: data.name,
+          breed: data.breed,
+          size: data.size,
+          photoUrl: data.photoUrl || null,
+          allergies: data.allergies || null,
+          fixedWeekdays: uniqueWeekdays,
+          hasBreakfast: data.hasBreakfast,
+          hasLunch: data.hasLunch,
+          hasDinner: data.hasDinner,
+          feedingInstructions: data.feedingInstructions || null,
+          isActive: data.isActive,
+        },
+      });
+
+      await tx.dogTutorLink.createMany({
+        data: data.tutorIds.map((tutorId, idx) => ({
+          tenantId,
+          dogId: dog.id,
+          tutorId,
+          isPrimary: idx === 0,
+        })),
+      });
+    });
+
+    revalidatePath("/dashboard/caes");
+    revalidatePath("/dashboard/tutores");
+    revalidatePath("/dashboard");
+    revalidatePath("/tutor");
+    return { ok: true, message: "Cão cadastrado com sucesso." };
+  }
+
+  const existingDog = await prisma.dog.findFirst({
+    where: {
+      id: data.id,
+      tenantId,
+      branchId,
+    },
+    select: { id: true },
+  });
+
+  if (!existingDog) {
+    return { ok: false, message: "Cão não encontrado nesta filial." };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.dog.update({
+      where: { id: existingDog.id },
+      data: {
+        name: data.name,
+        breed: data.breed,
+        size: data.size,
+        photoUrl: data.photoUrl || null,
+        allergies: data.allergies || null,
+        fixedWeekdays: uniqueWeekdays,
+        hasBreakfast: data.hasBreakfast,
+        hasLunch: data.hasLunch,
+        hasDinner: data.hasDinner,
+        feedingInstructions: data.feedingInstructions || null,
+        isActive: data.isActive,
+      },
+    });
+
+    await tx.dogTutorLink.deleteMany({
+      where: { tenantId, dogId: existingDog.id },
+    });
+
+    await tx.dogTutorLink.createMany({
+      data: data.tutorIds.map((tutorId, idx) => ({
+        tenantId,
+        dogId: existingDog.id,
+        tutorId,
+        isPrimary: idx === 0,
+      })),
+    });
+  });
+
+  revalidatePath("/dashboard/caes");
+  revalidatePath("/dashboard/tutores");
+  revalidatePath("/dashboard");
+  revalidatePath("/tutor");
+  return { ok: true, message: "Cadastro do cão atualizado com sucesso." };
+}
+
+export async function addVaccineRecordAction(
+  payload: z.infer<typeof addVaccineSchema>
+): Promise<DogActionResult> {
+  const ctx = await requireScopedAuthContext();
+  if (ctx.role === "TUTOR") {
+    return { ok: false, message: "Sem permissão para lançar vacinas." };
+  }
+
+  const parsed = addVaccineSchema.safeParse(payload);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+    };
+  }
+
+  const data = parsed.data;
+  const dog = await prisma.dog.findFirst({
+    where: {
+      id: data.dogId,
+      tenantId: ctx.tenantId,
+      branchId: ctx.branchId,
+    },
+    select: { id: true },
+  });
+
+  if (!dog) {
+    return { ok: false, message: "Cão não encontrado nesta filial." };
+  }
+
+  const canVerifyAsVet =
+    ctx.jobRoles.includes("VET") ||
+    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+
+  const appliedAt = new Date(`${data.appliedAt}T12:00:00Z`);
+  const expiresAt = new Date(`${data.expiresAt}T12:00:00Z`);
+
+  if (Number.isNaN(appliedAt.getTime()) || Number.isNaN(expiresAt.getTime())) {
+    return { ok: false, message: "Datas de vacina inválidas." };
+  }
+
+  await prisma.vaccineRecord.create({
+    data: {
+      tenantId: ctx.tenantId,
+      dogId: dog.id,
+      name: data.name,
+      appliedAt,
+      expiresAt,
+      proofUrl: data.proofUrl || null,
+      verifiedByVet: canVerifyAsVet ? data.verifiedByVet : false,
+    },
+  });
+
+  revalidatePath("/dashboard/caes");
+  revalidatePath("/tutor");
+  return { ok: true, message: "Vacina adicionada à carteira." };
+}
+
+export async function toggleVaccineVetVerificationAction(
+  vaccineId: string,
+  verified: boolean
+): Promise<DogActionResult> {
+  const ctx = await requireScopedAuthContext();
+  const canVerifyAsVet =
+    ctx.jobRoles.includes("VET") ||
+    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+
+  if (!canVerifyAsVet) {
+    return {
+      ok: false,
+      message: "Apenas Veterinário(a) ou Admin/Gerente pode conferir vacinas.",
+    };
+  }
+
+  const record = await prisma.vaccineRecord.findFirst({
+    where: {
+      id: vaccineId,
+      tenantId: ctx.tenantId,
+      dog: { branchId: ctx.branchId },
+    },
+    select: { id: true },
+  });
+
+  if (!record) {
+    return { ok: false, message: "Registro de vacina não encontrado." };
+  }
+
+  await prisma.vaccineRecord.update({
+    where: { id: record.id },
+    data: { verifiedByVet: verified },
+  });
+
+  revalidatePath("/dashboard/caes");
+  revalidatePath("/tutor");
+  return {
+    ok: true,
+    message: verified
+      ? "Vacina conferida pelo veterinário."
+      : "Conferência veterinária removida.",
+  };
+}
+
+export async function deleteVaccineRecordAction(
+  vaccineId: string
+): Promise<DogActionResult> {
+  const ctx = await requireScopedAuthContext();
+  if (ctx.role === "TUTOR") {
+    return { ok: false, message: "Sem permissão para remover vacinas." };
+  }
+
+  const record = await prisma.vaccineRecord.findFirst({
+    where: {
+      id: vaccineId,
+      tenantId: ctx.tenantId,
+      dog: { branchId: ctx.branchId },
+    },
+    select: { id: true },
+  });
+
+  if (!record) {
+    return { ok: false, message: "Vacina não encontrada." };
+  }
+
+  await prisma.vaccineRecord.delete({ where: { id: record.id } });
+
+  revalidatePath("/dashboard/caes");
+  revalidatePath("/tutor");
+  return { ok: true, message: "Registro de vacina removido." };
+}

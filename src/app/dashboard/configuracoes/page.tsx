@@ -1,0 +1,43 @@
+import { redirect } from "next/navigation";
+import { BranchSettingsClient } from "@/components/dashboard/branch-settings-client";
+import type { BranchItem } from "@/components/dashboard/team-branch-client";
+import { requireScopedAuthContext } from "@/lib/auth-context";
+import { isManagementRole } from "@/lib/constants";
+import { prisma } from "@/lib/prisma";
+
+export default async function ConfiguracoesPage() {
+  const ctx = await requireScopedAuthContext();
+
+  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+    redirect("/dashboard");
+  }
+
+  const rawBranch = await prisma.branch.findFirst({
+    where: {
+      id: ctx.branchId,
+      tenantId: ctx.tenantId,
+    },
+  });
+
+  if (!rawBranch) {
+    redirect("/dashboard");
+  }
+
+  const branch: BranchItem = {
+    id: rawBranch.id,
+    name: rawBranch.name,
+    address: rawBranch.address,
+    phone: rawBranch.phone,
+    closingTime: rawBranch.closingTime,
+    lateFeePerBlock: Number(rawBranch.lateFeePerBlock),
+    breakfastTime: rawBranch.breakfastTime,
+    lunchTime: rawBranch.lunchTime,
+    dinnerTime: rawBranch.dinnerTime,
+    medicationAdminAlertMinutes: rawBranch.medicationAdminAlertMinutes,
+    mealAdminAlertMinutes: rawBranch.mealAdminAlertMinutes,
+    maxDaycareCapacity: rawBranch.maxDaycareCapacity,
+    maxHotelCapacity: rawBranch.maxHotelCapacity,
+  };
+
+  return <BranchSettingsClient key={branch.id} branch={branch} />;
+}

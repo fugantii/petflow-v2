@@ -5,7 +5,8 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 
 export const ACTIVE_BRANCH_COOKIE = "petflow_branch_id";
-export const ACTIVE_TENANT_COOKIE = "petflow_tenant_id";
+export const SUPPORT_TENANT_COOKIE = "petflow_support_tenant_id";
+export const SUPPORT_BRANCH_COOKIE = "petflow_support_branch_id";
 
 export interface AuthBranchSummary {
   id: string;
@@ -20,6 +21,7 @@ export interface AuthTenantSummary {
   logoUrl: string | null;
   plan: PlanType;
   activeModules: string[];
+  isActive: boolean;
 }
 
 export interface AuthContext {
@@ -29,7 +31,9 @@ export interface AuthContext {
   role: UserRole;
   jobRoles: string[];
   isAlsoTutor: boolean;
+  exemptFromServiceFees: boolean;
   isSuperAdmin: boolean;
+  isSupportMode: boolean;
   tenantId: string | null;
   branchId: string | null;
   tenant: AuthTenantSummary | null;
@@ -61,6 +65,7 @@ export async function requireAuthContext(): Promise<AuthContext> {
       tenantId: true,
       allowedBranchIds: true,
       isAlsoTutor: true,
+      exemptFromServiceFees: true,
       isActive: true,
     },
   });
@@ -73,25 +78,19 @@ export async function requireAuthContext(): Promise<AuthContext> {
   const isSuperAdmin = user.role === "SUPER_ADMIN";
 
   let targetTenantId = user.tenantId;
+  let isSupportMode = false;
+
   if (isSuperAdmin && !targetTenantId) {
-    const cookieTenantId = cookieStore.get(ACTIVE_TENANT_COOKIE)?.value;
-    if (cookieTenantId) {
-      const exists = await prisma.tenant.findFirst({
-        where: { id: cookieTenantId, isActive: true },
+    const supportTenantId = cookieStore.get(SUPPORT_TENANT_COOKIE)?.value;
+    if (supportTenantId) {
+      const exists = await prisma.tenant.findUnique({
+        where: { id: supportTenantId },
         select: { id: true },
       });
       if (exists) {
         targetTenantId = exists.id;
+        isSupportMode = true;
       }
-    }
-
-    if (!targetTenantId) {
-      const firstTenant = await prisma.tenant.findFirst({
-        where: { isActive: true },
-        orderBy: { createdAt: "asc" },
-        select: { id: true },
-      });
-      targetTenantId = firstTenant?.id ?? null;
     }
   }
 
@@ -103,7 +102,9 @@ export async function requireAuthContext(): Promise<AuthContext> {
       role: user.role,
       jobRoles: user.jobRoles,
       isAlsoTutor: user.isAlsoTutor,
+      exemptFromServiceFees: user.exemptFromServiceFees,
       isSuperAdmin,
+      isSupportMode: false,
       tenantId: null,
       branchId: null,
       tenant: null,
@@ -125,7 +126,7 @@ export async function requireAuthContext(): Promise<AuthContext> {
     },
   });
 
-  if (!tenant || !tenant.isActive) {
+  if (!tenant || (!tenant.isActive && !isSuperAdmin)) {
     redirect("/login");
   }
 
@@ -144,7 +145,10 @@ export async function requireAuthContext(): Promise<AuthContext> {
       ? allBranches.filter((b) => user.allowedBranchIds.includes(b.id))
       : allBranches;
 
-  const cookieBranchId = cookieStore.get(ACTIVE_BRANCH_COOKIE)?.value;
+  const cookieBranchId = isSupportMode
+    ? cookieStore.get(SUPPORT_BRANCH_COOKIE)?.value
+    : cookieStore.get(ACTIVE_BRANCH_COOKIE)?.value;
+
   const activeBranch =
     allowedBranches.find((b) => b.id === cookieBranchId) ??
     allowedBranches[0] ??
@@ -157,7 +161,9 @@ export async function requireAuthContext(): Promise<AuthContext> {
     role: user.role,
     jobRoles: user.jobRoles,
     isAlsoTutor: user.isAlsoTutor,
+    exemptFromServiceFees: user.exemptFromServiceFees,
     isSuperAdmin,
+    isSupportMode,
     tenantId: tenant.id,
     branchId: activeBranch?.id ?? null,
     tenant: {
@@ -167,6 +173,7 @@ export async function requireAuthContext(): Promise<AuthContext> {
       logoUrl: tenant.logoUrl,
       plan: tenant.plan,
       activeModules: tenant.activeModules,
+      isActive: tenant.isActive,
     },
     activeBranch,
     allowedBranches,
@@ -181,4 +188,12 @@ export async function requireScopedAuthContext(): Promise<ScopedAuthContext> {
     );
   }
   return ctx as ScopedAuthContext;
+}
+
+export async function requireSuperAdminContext(): Promise<AuthContext> {
+  const ctx = await requireAuthContext();
+  if (!ctx.isSuperAdmin) {
+    redirect(ctx.role === "TUTOR" ? "/tutor" : "/dashboard");
+  }
+  return ctx;
 }

@@ -1,0 +1,75 @@
+import type { PlanType, UserRole } from "@prisma/client";
+
+export const AVAILABLE_MODULES = [
+  { id: "DAYCARE", label: "Creche" },
+  { id: "HOTEL", label: "Hotel" },
+  { id: "BATH", label: "Banho & Tosa" },
+  { id: "CONTRACTS", label: "Contratos" },
+  { id: "FINANCE", label: "Financeiro" },
+  { id: "CHAT", label: "Comunicação" },
+  { id: "NESCAU", label: "nescAU" },
+] as const;
+
+export const PLAN_OPTIONS: { value: PlanType; label: string }[] = [
+  { value: "PILOT", label: "Piloto" },
+  { value: "ESSENTIAL", label: "Essencial" },
+  { value: "PRO", label: "Pro" },
+  { value: "ENTERPRISE", label: "Enterprise" },
+];
+
+export const JOB_ROLES = [
+  { id: "ADMIN", label: "Administrador" },
+  { id: "MANAGER", label: "Gerente" },
+  { id: "VET", label: "Veterinário(a)" },
+  { id: "MONITOR", label: "Monitor de Pátio" },
+  { id: "BATHER", label: "Banhista / Tosador" },
+] as const;
+
+export const JOB_ROLE_LABELS: Record<string, string> = {
+  ADMIN: "Administrador",
+  MANAGER: "Gerente",
+  VET: "Veterinário(a)",
+  MONITOR: "Monitor de Pátio",
+  BATHER: "Banhista / Tosador",
+};
+
+export const WEEKDAY_OPTIONS = [
+  { value: 1, short: "Seg", label: "Segunda-feira" },
+  { value: 2, short: "Ter", label: "Terça-feira" },
+  { value: 3, short: "Qua", label: "Quarta-feira" },
+  { value: 4, short: "Qui", label: "Quinta-feira" },
+  { value: 5, short: "Sex", label: "Sexta-feira" },
+  { value: 6, short: "Sáb", label: "Sábado" },
+] as const;
+
+export const DOG_SIZE_OPTIONS = [
+  { value: "SMALL", label: "Pequeno" },
+  { value: "MEDIUM", label: "Médio" },
+  { value: "LARGE", label: "Grande" },
+] as const;
+
+export const DOG_SIZE_LABELS: Record<string, string> = {
+  SMALL: "Pequeno",
+  MEDIUM: "Médio",
+  LARGE: "Grande",
+};
+
+export function deriveRoleFromJobRoles(jobRoles: string[]): UserRole {
+  if (jobRoles.includes("ADMIN")) {
+    return "TENANT_ADMIN";
+  }
+  if (jobRoles.includes("MANAGER")) {
+    return "MANAGER";
+  }
+  return "STAFF";
+}
+
+export function isManagementRole(
+  role: UserRole,
+  jobRoles: string[],
+  isSuperAdmin = false
+): boolean {
+  if (isSuperAdmin) return true;
+  if (role === "TENANT_ADMIN" || role === "MANAGER") return true;
+  return jobRoles.includes("ADMIN") || jobRoles.includes("MANAGER");
+}

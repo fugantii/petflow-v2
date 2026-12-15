@@ -6,6 +6,8 @@ import { AuthError } from "next-auth";
 import { signIn, signOut } from "@/auth";
 import {
   ACTIVE_BRANCH_COOKIE,
+  SUPPORT_BRANCH_COOKIE,
+  SUPPORT_TENANT_COOKIE,
   requireAuthContext,
 } from "@/lib/auth-context";
 
@@ -45,6 +47,10 @@ export async function loginAction(
 }
 
 export async function logoutAction() {
+  const cookieStore = await cookies();
+  cookieStore.delete(SUPPORT_TENANT_COOKIE);
+  cookieStore.delete(SUPPORT_BRANCH_COOKIE);
+  cookieStore.delete(ACTIVE_BRANCH_COOKIE);
   await signOut({ redirectTo: "/login" });
 }
 
@@ -57,7 +63,11 @@ export async function setActiveBranchAction(branchId: string) {
   }
 
   const cookieStore = await cookies();
-  cookieStore.set(ACTIVE_BRANCH_COOKIE, branchId, {
+  const cookieName = ctx.isSupportMode
+    ? SUPPORT_BRANCH_COOKIE
+    : ACTIVE_BRANCH_COOKIE;
+
+  cookieStore.set(cookieName, branchId, {
     path: "/",
     httpOnly: true,
     sameSite: "lax",
@@ -65,5 +75,5 @@ export async function setActiveBranchAction(branchId: string) {
     maxAge: 60 * 60 * 24 * 30,
   });
 
-  revalidatePath("/dashboard");
+  revalidatePath("/dashboard", "layout");
 }
