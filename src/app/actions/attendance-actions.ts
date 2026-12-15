@@ -10,6 +10,7 @@ import {
   getSaoPauloCurrentTimeString,
   getSaoPauloDayBounds,
   getSaoPauloTodayDateString,
+  normalizeTimeHHMM,
   toSaoPauloDateString,
 } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
@@ -21,8 +22,9 @@ export interface AttendanceActionResult {
 }
 
 const medicationInputSchema = z.object({
+  slotIndex: z.coerce.number().int().min(1).max(10).optional(),
   medicationName: z.string().trim(),
-  timesPerDay: z.number().int().min(1).max(4),
+  timesPerDay: z.coerce.number().int().min(1).max(4),
   schedules: z.array(z.string().trim()),
   formType: z.nativeEnum(MedicationFormType),
   dosage: z.string().trim(),
@@ -34,10 +36,7 @@ const performCheckinSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.")
     .optional(),
-  checkInTime: z
-    .string()
-    .regex(/^\d{2}:\d{2}$/, "Horário de entrada inválido.")
-    .optional(),
+  checkInTime: z.string().trim().optional(),
   modality: z.nativeEnum(AttendanceModality),
   belongings: z.array(z.string().trim()).default([]),
   belongingsNotes: z.string().trim().max(1000).optional(),
@@ -54,30 +53,83 @@ const performCheckinSchema = z.object({
     .enum(["IMAGE", "DOCUMENT"])
     .optional()
     .nullable(),
+  medications: z.array(medicationInputSchema).optional(),
   medication1: medicationInputSchema.optional().nullable(),
   medication2: medicationInputSchema.optional().nullable(),
 });
 
-function validateMedicationSlot(
+interface NormalizedMedicationSlot {
+  slotIndex: number;
+  medicationName: string;
+  timesPerDay: number;
+  schedules: string[];
+  formType: MedicationFormType;
+  dosage: string;
+}
+
+function normalizeAndValidateMedicationSlot(
   slot: z.infer<typeof medicationInputSchema>,
+  slotIndex: number,
   slotLabel: string
-): string | null {
-  if (!slot.medicationName.trim()) {
-    return `Informe o nome do ${slotLabel}.`;
+): { error: string } | { value: NormalizedMedicationSlot } {
+  const medName = slot.medicationName.trim();
+  if (!medName) {
+    return { error: `Informe o nome do ${slotLabel}.` };
   }
-  if (slot.schedules.length !== slot.timesPerDay) {
-    return `Informe exatamente ${slot.timesPerDay} horário(s) para o ${slotLabel}.`;
+
+  const timesPerDay = Number(slot.timesPerDay);
+  if (!Number.isInteger(timesPerDay) || timesPerDay < 1 || timesPerDay > 4) {
+    return {
+      error: `Quantidade diária inválida para o ${slotLabel}.`,
+    };
   }
-  const timeRegex = /^\d{2}:\d{2}$/;
+
+  if (slot.schedules.length !== timesPerDay) {
+    return {
+      error: `Informe exatamente ${timesPerDay} horário(s) para o ${slotLabel}.`,
+    };
+  }
+
+  const normalizedSchedules: string[] = [];
   for (let i = 0; i < slot.schedules.length; i += 1) {
-    if (!timeRegex.test(slot.schedules[i])) {
-      return `Preencha corretamente o Horário ${i + 1} do ${slotLabel}.`;
+    const normalized = normalizeTimeHHMM(slot.schedules[i]);
+    if (!normalized) {
+      return {
+        error: `Preencha corretamente o Horário ${i + 1} do ${slotLabel}.`,
+      };
     }
+    normalizedSchedules.push(normalized);
   }
-  if (!slot.dosage.trim()) {
-    return `Informe a dosagem do ${slotLabel}.`;
+
+  const dosage = slot.dosage.trim();
+  if (!dosage) {
+    return { error: `Informe a dosagem do ${slotLabel}.` };
   }
-  return null;
+
+  return {
+    value: {
+      slotIndex: slot.slotIndex ?? slotIndex,
+      medicationName: medName,
+      timesPerDay,
+      schedules: normalizedSchedules,
+      formType: slot.formType,
+      dosage,
+    },
+  };
+}
+
+function resolveStayDoseDates(
+  baseDate: string,
+  modality: AttendanceModality,
+  hotelReservation: { checkInDate: Date; checkOutDate: Date } | null
+): string[] {
+  if (modality === "HOTEL" && hotelReservation) {
+    const resStart = toSaoPauloDateString(hotelReservation.checkInDate);
+    const resEnd = toSaoPauloDateString(hotelReservation.checkOutDate);
+    const effectiveStart = resStart > baseDate ? resStart : baseDate;
+    return enumerateDateRange(effectiveStart, resEnd);
+  }
+  return [baseDate];
 }
 
 export async function performCheckinAction(
@@ -99,37 +151,73 @@ export async function performCheckinAction(
   const data = parsed.data;
   const { tenantId, branchId } = ctx;
   const date = data.date || getSaoPauloTodayDateString();
-  const checkInTime = data.checkInTime || getSaoPauloCurrentTimeString();
-  const checkInAt = buildSaoPauloDateTime(date, checkInTime);
+  const normalizedCheckInTime =
+    normalizeTimeHHMM(data.checkInTime) ?? getSaoPauloCurrentTimeString();
+  const checkInAt = buildSaoPauloDateTime(date, normalizedCheckInTime);
 
-  const hasMedications = data.belongings.includes("Medicamentos");
-  const normalizedMed1 =
-    hasMedications && data.medication1 ? data.medication1 : null;
-  const normalizedMed2 =
-    hasMedications &&
-    data.medication2 &&
-    data.medication2.medicationName.trim().length > 0
-      ? data.medication2
-      : null;
+  // Coleta medicações tanto do array `medications` quanto de `medication1`/`medication2`
+  const rawMedSlots: z.infer<typeof medicationInputSchema>[] = [];
+  if (data.medications && data.medications.length > 0) {
+    for (const item of data.medications) {
+      rawMedSlots.push(item);
+    }
+  } else {
+    if (data.medication1) {
+      rawMedSlots.push({ ...data.medication1, slotIndex: 1 });
+    }
+    if (data.medication2 && data.medication2.medicationName.trim().length > 0) {
+      rawMedSlots.push({ ...data.medication2, slotIndex: 2 });
+    }
+  }
 
-  if (hasMedications) {
-    if (!normalizedMed1) {
+  const hasMedicationsChip = data.belongings.includes("Medicamentos");
+  const hasAnyMedicationInput = rawMedSlots.some(
+    (m) => m.medicationName.trim().length > 0 || m.dosage.trim().length > 0
+  );
+
+  const normalizedMeds: NormalizedMedicationSlot[] = [];
+
+  if (hasMedicationsChip || hasAnyMedicationInput) {
+    if (rawMedSlots.length === 0) {
       return {
         ok: false,
         message: "Preencha os dados do Remédio 1 ao marcar Medicamentos.",
       };
     }
-    const err1 = validateMedicationSlot(normalizedMed1, "Remédio 1");
-    if (err1) {
-      return { ok: false, message: err1 };
-    }
-    if (normalizedMed2) {
-      const err2 = validateMedicationSlot(normalizedMed2, "Remédio 2");
-      if (err2) {
-        return { ok: false, message: err2 };
+
+    for (let i = 0; i < rawMedSlots.length; i += 1) {
+      const raw = rawMedSlots[i];
+      // Slot 1 é obrigatório se Medicamentos foi marcado; slots extras só validam se houver nome preenchido (ou se vieram no array)
+      const isOptionalSecondary =
+        i > 0 && raw.medicationName.trim().length === 0 && !raw.dosage.trim();
+      if (isOptionalSecondary) continue;
+
+      const slotNumber = raw.slotIndex ?? i + 1;
+      const result = normalizeAndValidateMedicationSlot(
+        raw,
+        slotNumber,
+        `Remédio ${slotNumber}`
+      );
+      if ("error" in result) {
+        return { ok: false, message: result.error };
       }
+      normalizedMeds.push(result.value);
+    }
+
+    if (normalizedMeds.length === 0) {
+      return {
+        ok: false,
+        message: "Preencha os dados do Remédio 1 ao marcar Medicamentos.",
+      };
     }
   }
+
+  const finalBelongings = Array.from(
+    new Set([
+      ...data.belongings.map((b) => b.trim()).filter(Boolean),
+      ...(normalizedMeds.length > 0 ? ["Medicamentos"] : []),
+    ])
+  );
 
   const dog = await prisma.dog.findFirst({
     where: {
@@ -154,23 +242,17 @@ export async function performCheckinAction(
     };
   }
 
+  // Busca atendimento ativo/esperado/ausente do dia (nunca pega um CHECKED_OUT anterior)
   const existingAttendance = await prisma.attendance.findFirst({
     where: {
       tenantId,
       branchId,
       dogId: dog.id,
       date,
+      status: { in: ["PRESENT", "EXPECTED", "ABSENT"] },
     },
-    orderBy: { id: "desc" },
+    orderBy: { checkInAt: "desc" },
   });
-
-  if (existingAttendance && existingAttendance.status === "PRESENT") {
-    return {
-      ok: false,
-      message: `${dog.name} já possui check-in em aberto para esta data.`,
-      attendanceId: existingAttendance.id,
-    };
-  }
 
   const { startOfDay, endOfDay } = getSaoPauloDayBounds(date);
   const hotelReservation = await prisma.hotelReservation.findFirst({
@@ -190,40 +272,32 @@ export async function performCheckinAction(
   const lunchEnabled = data.modality === "HOTEL" ? true : dog.hasLunch;
   const dinnerEnabled = data.modality === "HOTEL" ? true : dog.hasDinner;
 
-  let doseDates = [date];
-  if (data.modality === "HOTEL" && hotelReservation) {
-    const resStart = toSaoPauloDateString(hotelReservation.checkInDate);
-    const resEnd = toSaoPauloDateString(hotelReservation.checkOutDate);
-    const effectiveStart = resStart > date ? resStart : date;
-    doseDates = enumerateDateRange(effectiveStart, resEnd);
-  }
+  const doseDates = resolveStayDoseDates(date, data.modality, hotelReservation);
 
-  const result = await prisma.$transaction(async (tx) => {
-    const attendancePayload = {
-      modality: data.modality,
-      status: "PRESENT" as const,
-      checkInAt,
-      checkOutAt: null,
-      belongings: data.belongings,
-      belongingsNotes: data.belongingsNotes || null,
-      tutorInstructions: data.tutorInstructions || null,
-      emergencyName: data.emergencyName || null,
-      emergencyPhone: data.emergencyPhone || null,
-      prescriptionAttachmentUrl: data.prescriptionAttachmentUrl || null,
-      prescriptionAttachmentName: data.prescriptionAttachmentName || null,
-      prescriptionAttachmentType: data.prescriptionAttachmentType || null,
-      breakfastEnabled,
-      lunchEnabled,
-      dinnerEnabled,
-      checkoutBelongingsConfirmed: false,
-      checkoutConfirmedByName: null,
-      checkoutConfirmedAt: null,
-    };
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const attendancePayload = {
+        modality: data.modality,
+        status: "PRESENT" as const,
+        checkInAt,
+        checkOutAt: null,
+        belongings: finalBelongings,
+        belongingsNotes: data.belongingsNotes || null,
+        tutorInstructions: data.tutorInstructions || null,
+        emergencyName: data.emergencyName || null,
+        emergencyPhone: data.emergencyPhone || null,
+        prescriptionAttachmentUrl: data.prescriptionAttachmentUrl || null,
+        prescriptionAttachmentName: data.prescriptionAttachmentName || null,
+        prescriptionAttachmentType: data.prescriptionAttachmentType || null,
+        breakfastEnabled,
+        lunchEnabled,
+        dinnerEnabled,
+        checkoutBelongingsConfirmed: false,
+        checkoutConfirmedByName: null,
+        checkoutConfirmedAt: null,
+      };
 
-    const attendance =
-      existingAttendance &&
-      (existingAttendance.status === "EXPECTED" ||
-        existingAttendance.status === "ABSENT")
+      const attendance = existingAttendance
         ? await tx.attendance.update({
             where: { id: existingAttendance.id },
             data: attendancePayload,
@@ -238,33 +312,205 @@ export async function performCheckinAction(
             },
           });
 
-    // Limpa eventuais medicações anteriores se estava reutilizando EXPECTED/ABSENT
-    await tx.stayMedicationItem.deleteMany({
-      where: {
-        tenantId,
-        branchId,
-        attendanceId: attendance.id,
-      },
+      // Limpa medicações antigas desta attendanceId antes de gravar as atuais
+      await tx.stayMedicationItem.deleteMany({
+        where: {
+          tenantId,
+          branchId,
+          attendanceId: attendance.id,
+        },
+      });
+
+      for (const med of normalizedMeds) {
+        const createdItem = await tx.stayMedicationItem.create({
+          data: {
+            tenantId,
+            branchId,
+            attendanceId: attendance.id,
+            dogId: dog.id,
+            slotIndex: med.slotIndex,
+            medicationName: med.medicationName,
+            timesPerDay: med.timesPerDay,
+            schedules: med.schedules,
+            formType: med.formType,
+            dosage: med.dosage,
+          },
+        });
+
+        const doseLogRows = doseDates.flatMap((d) =>
+          med.schedules.map((scheduledTime) => ({
+            tenantId,
+            branchId,
+            medicationItemId: createdItem.id,
+            attendanceId: attendance.id,
+            dogId: dog.id,
+            scheduledDate: d,
+            scheduledTime,
+            scheduledDateTime: buildSaoPauloDateTime(d, scheduledTime),
+          }))
+        );
+
+        if (doseLogRows.length > 0) {
+          await tx.stayMedicationDoseLog.createMany({
+            data: doseLogRows,
+            skipDuplicates: true,
+          });
+        }
+      }
+
+      if (
+        data.modality === "HOTEL" &&
+        hotelReservation &&
+        hotelReservation.status !== "CHECKED_IN"
+      ) {
+        await tx.hotelReservation.update({
+          where: { id: hotelReservation.id },
+          data: { status: "CHECKED_IN" },
+        });
+      }
+
+      return attendance;
     });
 
-    const medsToCreate = [
-      normalizedMed1 ? { slotIndex: 1, ...normalizedMed1 } : null,
-      normalizedMed2 ? { slotIndex: 2, ...normalizedMed2 } : null,
-    ].filter((m): m is NonNullable<typeof m> => Boolean(m));
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/presenca");
+    revalidatePath("/dashboard/checkin");
+    revalidatePath("/dashboard/checkout");
+    revalidatePath("/tutor");
 
-    for (const med of medsToCreate) {
+    return {
+      ok: true,
+      message: existingAttendance?.status === "PRESENT"
+        ? `Check-in de ${dog.name} atualizado com sucesso!`
+        : `Check-in de ${dog.name} registrado com sucesso!`,
+      attendanceId: result.id,
+    };
+  } catch (err) {
+    console.error("Erro ao salvar check-in:", err);
+    return {
+      ok: false,
+      message:
+        "Erro ao salvar check-in e medicações no banco de dados. Verifique os dados e tente novamente.",
+    };
+  }
+}
+
+const addMedicationSchema = z.object({
+  attendanceId: z.string().min(1),
+  medicationName: z.string().trim(),
+  timesPerDay: z.coerce.number().int().min(1).max(4),
+  schedules: z.array(z.string().trim()),
+  formType: z.nativeEnum(MedicationFormType),
+  dosage: z.string().trim(),
+});
+
+export async function addMedicationToAttendanceAction(
+  payload: z.infer<typeof addMedicationSchema>
+): Promise<AttendanceActionResult> {
+  const ctx = await requireScopedAuthContext();
+  if (ctx.role === "TUTOR") {
+    return { ok: false, message: "Sem permissão para adicionar medicações." };
+  }
+
+  const parsed = addMedicationSchema.safeParse(payload);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message:
+        parsed.error.issues[0]?.message ?? "Dados da medicação inválidos.",
+    };
+  }
+
+  const { tenantId, branchId } = ctx;
+  const { attendanceId } = parsed.data;
+
+  const attendance = await prisma.attendance.findFirst({
+    where: {
+      id: attendanceId,
+      tenantId,
+      branchId,
+    },
+    include: {
+      medicationItems: {
+        select: { slotIndex: true },
+        orderBy: { slotIndex: "desc" },
+      },
+    },
+  });
+
+  if (!attendance) {
+    return { ok: false, message: "Ficha de presença não encontrada." };
+  }
+
+  if (attendance.status !== "PRESENT") {
+    return {
+      ok: false,
+      message: "Só é possível adicionar medicação em estadias ativas (PRESENT).",
+    };
+  }
+
+  const nextSlotIndex = (attendance.medicationItems[0]?.slotIndex ?? 0) + 1;
+  const validation = normalizeAndValidateMedicationSlot(
+    parsed.data,
+    nextSlotIndex,
+    "Medicação"
+  );
+  if ("error" in validation) {
+    return { ok: false, message: validation.error };
+  }
+  const med = validation.value;
+
+  const todaySP = getSaoPauloTodayDateString();
+  const baseDate = attendance.date > todaySP ? attendance.date : todaySP;
+  const { startOfDay, endOfDay } = getSaoPauloDayBounds(baseDate);
+
+  const hotelReservation =
+    attendance.modality === "HOTEL"
+      ? await prisma.hotelReservation.findFirst({
+          where: {
+            tenantId,
+            branchId,
+            dogId: attendance.dogId,
+            status: { in: ["PENDING", "CONFIRMED", "CHECKED_IN"] },
+            checkInDate: { lte: endOfDay },
+            checkOutDate: { gte: startOfDay },
+          },
+          orderBy: { checkInDate: "asc" },
+          select: { checkInDate: true, checkOutDate: true },
+        })
+      : null;
+
+  const doseDates = resolveStayDoseDates(
+    baseDate,
+    attendance.modality,
+    hotelReservation
+  );
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const updatedBelongings = attendance.belongings.includes("Medicamentos")
+        ? attendance.belongings
+        : [...attendance.belongings, "Medicamentos"];
+
+      if (updatedBelongings.length !== attendance.belongings.length) {
+        await tx.attendance.update({
+          where: { id: attendance.id },
+          data: { belongings: updatedBelongings },
+        });
+      }
+
       const createdItem = await tx.stayMedicationItem.create({
         data: {
           tenantId,
           branchId,
           attendanceId: attendance.id,
-          dogId: dog.id,
-          slotIndex: med.slotIndex,
-          medicationName: med.medicationName.trim(),
+          dogId: attendance.dogId,
+          slotIndex: nextSlotIndex,
+          medicationName: med.medicationName,
           timesPerDay: med.timesPerDay,
           schedules: med.schedules,
           formType: med.formType,
-          dosage: med.dosage.trim(),
+          dosage: med.dosage,
         },
       });
 
@@ -274,7 +520,7 @@ export async function performCheckinAction(
           branchId,
           medicationItemId: createdItem.id,
           attendanceId: attendance.id,
-          dogId: dog.id,
+          dogId: attendance.dogId,
           scheduledDate: d,
           scheduledTime,
           scheduledDateTime: buildSaoPauloDateTime(d, scheduledTime),
@@ -287,33 +533,24 @@ export async function performCheckinAction(
           skipDuplicates: true,
         });
       }
-    }
+    });
 
-    if (
-      data.modality === "HOTEL" &&
-      hotelReservation &&
-      hotelReservation.status !== "CHECKED_IN"
-    ) {
-      await tx.hotelReservation.update({
-        where: { id: hotelReservation.id },
-        data: { status: "CHECKED_IN" },
-      });
-    }
+    revalidatePath("/dashboard/presenca");
+    revalidatePath("/dashboard/checkout");
+    revalidatePath("/tutor");
 
-    return attendance;
-  });
-
-  revalidatePath("/dashboard");
-  revalidatePath("/dashboard/presenca");
-  revalidatePath("/dashboard/checkin");
-  revalidatePath("/dashboard/checkout");
-  revalidatePath("/tutor");
-
-  return {
-    ok: true,
-    message: `Check-in de ${dog.name} registrado com sucesso!`,
-    attendanceId: result.id,
-  };
+    return {
+      ok: true,
+      message: `Medicação "${med.medicationName}" adicionada com sucesso!`,
+      attendanceId: attendance.id,
+    };
+  } catch (err) {
+    console.error("Erro ao adicionar medicação:", err);
+    return {
+      ok: false,
+      message: "Não foi possível salvar a medicação. Tente novamente.",
+    };
+  }
 }
 
 const markAbsentSchema = z.object({
@@ -348,10 +585,13 @@ export async function markAbsentAction(
 
   const existing = await prisma.attendance.findFirst({
     where: { tenantId, branchId, dogId, date },
-    orderBy: { id: "desc" },
+    orderBy: { checkInAt: "desc" },
   });
 
-  if (existing && (existing.status === "PRESENT" || existing.status === "CHECKED_OUT")) {
+  if (
+    existing &&
+    (existing.status === "PRESENT" || existing.status === "CHECKED_OUT")
+  ) {
     return {
       ok: false,
       message: `${dog.name} já possui entrada registrada nesta data.`,

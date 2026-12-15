@@ -661,6 +661,7 @@ export function PresenceClient({
       <CheckinSheetModal
         attendanceId={sheetAttendanceId}
         onClose={() => setSheetAttendanceId(null)}
+        onUpdated={() => router.refresh()}
       />
 
       {/* Modal Compartilhado de Check-out com De Acordo */}

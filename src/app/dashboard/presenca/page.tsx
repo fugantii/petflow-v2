@@ -84,7 +84,7 @@ export default async function PresencePage({
           select: { medicationItems: true },
         },
       },
-      orderBy: [{ checkInAt: "desc" }],
+      orderBy: [{ checkInAt: "desc" }, { id: "desc" }],
     }),
     selectedDate <= todaySP
       ? prisma.attendance.findMany({
@@ -110,7 +110,7 @@ export default async function PresencePage({
               select: { medicationItems: true },
             },
           },
-          orderBy: [{ checkInAt: "desc" }],
+          orderBy: [{ checkInAt: "desc" }, { id: "desc" }],
         })
       : Promise.resolve([]),
     prisma.dog.findMany({

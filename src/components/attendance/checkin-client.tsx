@@ -65,8 +65,8 @@ interface MedicationDraft {
 }
 
 const DEFAULT_SCHEDULES: Record<number, string[]> = {
-  1: ["09:00"],
-  2: ["09:00", "21:00"],
+  1: ["08:00"],
+  2: ["08:00", "20:00"],
   3: ["08:00", "14:00", "20:00"],
   4: ["07:00", "12:00", "17:00", "22:00"],
 };
@@ -83,7 +83,7 @@ function createEmptyMedicationDraft(): MedicationDraft {
 
 function resizeScheduleList(current: string[], nextCount: number): string[] {
   const defaults = DEFAULT_SCHEDULES[nextCount] ?? DEFAULT_SCHEDULES[1];
-  return Array.from({ length: nextCount }, (_, idx) => current[idx] || defaults[idx] || "09:00");
+  return Array.from({ length: nextCount }, (_, idx) => current[idx] || defaults[idx] || "08:00");
 }
 
 async function optimizeImageToDataUrl(file: File): Promise<string> {
@@ -458,6 +458,23 @@ export function CheckinClient({
     setAttachmentType(null);
   }
 
+  function validateDraftMedication(
+    draft: MedicationDraft,
+    label: string
+  ): string | null {
+    if (!draft.medicationName.trim()) {
+      return `Preencha o nome do ${label}.`;
+    }
+    const count = Number(draft.timesPerDay);
+    if (draft.schedules.length !== count || draft.schedules.some((s) => !s.trim())) {
+      return `Preencha todos os ${count} horário(s) do ${label}.`;
+    }
+    if (!draft.dosage.trim()) {
+      return `Informe a dosagem do ${label}.`;
+    }
+    return null;
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedDog) {
@@ -468,15 +485,63 @@ export function CheckinClient({
       return;
     }
 
-    const hasMedications = belongings.includes("Medicamentos");
+    const hasMedicationsChip = belongings.includes("Medicamentos");
+    const hasMed1Typed = medication1.medicationName.trim().length > 0;
+    const hasMedications = hasMedicationsChip || hasMed1Typed;
+
+    const structuredMedications: {
+      slotIndex: number;
+      medicationName: string;
+      timesPerDay: number;
+      schedules: string[];
+      formType: MedicationFormType;
+      dosage: string;
+    }[] = [];
+
+    if (hasMedications) {
+      const err1 = validateDraftMedication(medication1, "Remédio 1");
+      if (err1) {
+        setFeedback({ type: "error", text: err1 });
+        return;
+      }
+      structuredMedications.push({
+        slotIndex: 1,
+        medicationName: medication1.medicationName.trim(),
+        timesPerDay: Number(medication1.timesPerDay),
+        schedules: [...medication1.schedules],
+        formType: medication1.formType,
+        dosage: medication1.dosage.trim(),
+      });
+
+      if (medication2.medicationName.trim().length > 0) {
+        const err2 = validateDraftMedication(medication2, "Remédio 2");
+        if (err2) {
+          setFeedback({ type: "error", text: err2 });
+          return;
+        }
+        structuredMedications.push({
+          slotIndex: 2,
+          medicationName: medication2.medicationName.trim(),
+          timesPerDay: Number(medication2.timesPerDay),
+          schedules: [...medication2.schedules],
+          formType: medication2.formType,
+          dosage: medication2.dosage.trim(),
+        });
+      }
+    }
+
+    const finalBelongings =
+      hasMedications && !hasMedicationsChip
+        ? [...belongings, "Medicamentos"]
+        : [...belongings];
 
     startTransition(async () => {
       const res = await performCheckinAction({
         dogId: selectedDog.id,
         date,
-        checkInTime,
+        checkInTime: checkInTime ? checkInTime.slice(0, 5) : undefined,
         modality,
-        belongings,
+        belongings: finalBelongings,
         belongingsNotes,
         tutorInstructions,
         emergencyName,
@@ -484,11 +549,7 @@ export function CheckinClient({
         prescriptionAttachmentUrl: attachmentUrl,
         prescriptionAttachmentName: attachmentName,
         prescriptionAttachmentType: attachmentType,
-        medication1: hasMedications ? medication1 : null,
-        medication2:
-          hasMedications && medication2.medicationName.trim().length > 0
-            ? medication2
-            : null,
+        medications: structuredMedications,
       });
 
       if (!res.ok) {
@@ -721,6 +782,15 @@ export function CheckinClient({
                     </span>
                   ) : null}
                 </div>
+
+                {selectedDog.alreadyPresentToday ? (
+                  <div className="flex items-center gap-2 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3.5 py-2.5 text-xs font-medium text-[#6D4C41]">
+                    <AlertCircle className="h-4 w-4 shrink-0 text-[#7C4A21]" />
+                    <span>
+                      Este cão já possui check-in em andamento hoje — ao confirmar, os pertences, instruções e medicações desta estadia serão atualizados.
+                    </span>
+                  </div>
+                ) : null}
 
                 {selectedDog.hotelReservation ? (
                   <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
@@ -973,6 +1043,13 @@ export function CheckinClient({
                     </div>
                   )}
                 </div>
+
+                {feedback && feedback.type === "error" ? (
+                  <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-[#FDF3F2] px-3.5 py-2.5 text-xs font-semibold text-[#8E2A20]">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>{feedback.text}</span>
+                  </div>
+                ) : null}
 
                 <div className="flex justify-end pt-2">
                   <button

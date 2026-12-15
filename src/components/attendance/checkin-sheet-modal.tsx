@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -15,6 +15,7 @@ import {
   Luggage,
   Phone,
   Pill,
+  Plus,
   Printer,
   ShieldCheck,
   Sparkles,
@@ -22,6 +23,8 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import type { MedicationFormType } from "@prisma/client";
+import { addMedicationToAttendanceAction } from "@/app/actions/attendance-actions";
 import type { CheckinSheetData } from "@/lib/checkin-sheet";
 import {
   ATTENDANCE_MODALITY_LABELS,
@@ -30,44 +33,68 @@ import {
 } from "@/lib/constants";
 import { formatDateBR, formatShortDateBR, formatTimeSP } from "@/lib/date";
 
+const DEFAULT_ADD_SCHEDULES: Record<number, string[]> = {
+  1: ["08:00"],
+  2: ["08:00", "20:00"],
+  3: ["08:00", "14:00", "20:00"],
+  4: ["07:00", "12:00", "17:00", "22:00"],
+};
+
 interface CheckinSheetModalProps {
   attendanceId: string | null;
   isTutorView?: boolean;
   onClose: () => void;
+  onUpdated?: () => void;
 }
 
 export function CheckinSheetModal({
   attendanceId,
   isTutorView = false,
   onClose,
+  onUpdated,
 }: CheckinSheetModalProps) {
   const [data, setData] = useState<CheckinSheetData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [showAddMedForm, setShowAddMedForm] = useState(false);
+  const [medName, setMedName] = useState("");
+  const [timesPerDay, setTimesPerDay] = useState(1);
+  const [schedules, setSchedules] = useState<string[]>([...DEFAULT_ADD_SCHEDULES[1]]);
+  const [formType, setFormType] = useState<MedicationFormType>("COMPRIMIDO");
+  const [dosage, setDosage] = useState("");
+  const [medError, setMedError] = useState<string | null>(null);
+  const [isSavingMed, startSavingMed] = useTransition();
+
+  const loadSheet = useCallback(async (id: string) => {
+    const endpoint = isTutorView
+      ? `/api/tutor/stays/${id}/checkin-sheet`
+      : `/api/attendance/${id}/checkin-sheet`;
+
+    const res = await fetch(endpoint, { cache: "no-store" });
+    const body = await res.json();
+    if (!res.ok) {
+      throw new Error(body?.error || "Não foi possível carregar a ficha.");
+    }
+    return body as CheckinSheetData;
+  }, [isTutorView]);
+
   useEffect(() => {
     if (!attendanceId) {
       setData(null);
       setError(null);
+      setShowAddMedForm(false);
+      setMedError(null);
       return;
     }
 
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setShowAddMedForm(false);
+    setMedError(null);
 
-    const endpoint = isTutorView
-      ? `/api/tutor/stays/${attendanceId}/checkin-sheet`
-      : `/api/attendance/${attendanceId}/checkin-sheet`;
-
-    fetch(endpoint, { cache: "no-store" })
-      .then(async (res) => {
-        const body = await res.json();
-        if (!res.ok) {
-          throw new Error(body?.error || "Não foi possível carregar a ficha.");
-        }
-        return body as CheckinSheetData;
-      })
+    loadSheet(attendanceId)
       .then((sheet) => {
         if (!cancelled) {
           setData(sheet);
@@ -88,7 +115,61 @@ export function CheckinSheetModal({
     return () => {
       cancelled = true;
     };
-  }, [attendanceId, isTutorView]);
+  }, [attendanceId, loadSheet]);
+
+  function resetAddMedForm() {
+    setMedName("");
+    setTimesPerDay(1);
+    setSchedules([...DEFAULT_ADD_SCHEDULES[1]]);
+    setFormType("COMPRIMIDO");
+    setDosage("");
+    setMedError(null);
+  }
+
+  function handleSaveMedication(e: React.FormEvent) {
+    e.preventDefault();
+    if (!attendanceId) return;
+    setMedError(null);
+
+    if (!medName.trim()) {
+      setMedError("Informe o nome do remédio.");
+      return;
+    }
+    if (schedules.length !== timesPerDay || schedules.some((s) => !s.trim())) {
+      setMedError("Preencha todos os horários de aplicação.");
+      return;
+    }
+    if (!dosage.trim()) {
+      setMedError("Informe a dosagem do remédio.");
+      return;
+    }
+
+    startSavingMed(async () => {
+      const res = await addMedicationToAttendanceAction({
+        attendanceId,
+        medicationName: medName.trim(),
+        timesPerDay: Number(timesPerDay),
+        schedules,
+        formType,
+        dosage: dosage.trim(),
+      });
+
+      if (!res.ok) {
+        setMedError(res.message);
+        return;
+      }
+
+      try {
+        const refreshed = await loadSheet(attendanceId);
+        setData(refreshed);
+      } catch {
+        // Mantém estado atual se refresh falhar
+      }
+      resetAddMedForm();
+      setShowAddMedForm(false);
+      onUpdated?.();
+    });
+  }
 
   if (!attendanceId) return null;
 
@@ -368,10 +449,174 @@ export function CheckinSheetModal({
 
               {/* Medicações e Doses */}
               <div className="rounded-2xl border border-[#E6D9C8] bg-white p-4 space-y-3">
-                <h5 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#7C4A21]">
-                  <Pill className="h-3.5 w-3.5" />
-                  Medicações da Estadia ({data.medications.length})
-                </h5>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h5 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#7C4A21]">
+                    <Pill className="h-3.5 w-3.5" />
+                    Medicações da Estadia ({data.medications.length})
+                  </h5>
+
+                  {!isTutorView && data.attendance.status === "PRESENT" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddMedForm((prev) => !prev);
+                        setMedError(null);
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-2.5 py-1 text-xs font-semibold text-[#7C4A21] transition hover:bg-[#EFE6DA]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      + Adicionar Medicação
+                    </button>
+                  ) : null}
+                </div>
+
+                {showAddMedForm && !isTutorView && data.attendance.status === "PRESENT" ? (
+                  <form
+                    onSubmit={handleSaveMedication}
+                    className="space-y-3 rounded-xl border border-[#7C4A21]/30 bg-[#FAF6F0] p-3.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold text-[#3E2723]">
+                        Novo Remédio para esta Estadia
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetAddMedForm();
+                          setShowAddMedForm(false);
+                        }}
+                        className="cursor-pointer text-xs text-[#6D4C41] hover:underline"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#3E2723]">
+                          Nome do Remédio *
+                        </label>
+                        <input
+                          type="text"
+                          value={medName}
+                          onChange={(e) => setMedName(e.target.value)}
+                          placeholder="Ex.: Dipirona, Apoquel..."
+                          className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs text-[#3E2723] outline-none focus:border-[#7C4A21]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#3E2723]">
+                          Quantas vezes ao dia?
+                        </label>
+                        <select
+                          value={timesPerDay}
+                          onChange={(e) => {
+                            const nextCount = Number(e.target.value);
+                            const defaults =
+                              DEFAULT_ADD_SCHEDULES[nextCount] ??
+                              DEFAULT_ADD_SCHEDULES[1];
+                            setTimesPerDay(nextCount);
+                            setSchedules(
+                              Array.from(
+                                { length: nextCount },
+                                (_, i) => schedules[i] || defaults[i] || "08:00"
+                              )
+                            );
+                          }}
+                          className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs text-[#3E2723] outline-none focus:border-[#7C4A21]"
+                        >
+                          <option value={1}>1x ao dia</option>
+                          <option value={2}>2x ao dia</option>
+                          <option value={3}>3x ao dia</option>
+                          <option value={4}>4x ao dia</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {schedules.map((time, idx) => (
+                        <div key={idx}>
+                          <label className="mb-1 block text-[11px] font-medium text-[#6D4C41]">
+                            Horário {idx + 1}
+                          </label>
+                          <input
+                            type="time"
+                            value={time}
+                            onChange={(e) => {
+                              const next = [...schedules];
+                              next[idx] = e.target.value;
+                              setSchedules(next);
+                            }}
+                            className="w-full rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-1.5 text-xs text-[#3E2723] outline-none focus:border-[#7C4A21]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#3E2723]">
+                          Apresentação
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(
+                            [
+                              { value: "GOTAS", label: "Gotas" },
+                              { value: "COMPRIMIDO", label: "Comprimido" },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setFormType(opt.value)}
+                              className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                                formType === opt.value
+                                  ? "border-[#7C4A21] bg-[#7C4A21] text-white"
+                                  : "border-[#DFD2C0] bg-white text-[#3E2723]"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#3E2723]">
+                          Dosagem *
+                        </label>
+                        <input
+                          type="text"
+                          value={dosage}
+                          onChange={(e) => setDosage(e.target.value)}
+                          placeholder={
+                            formType === "GOTAS"
+                              ? "Ex.: 10 gotas"
+                              : "Ex.: 1 comprimido"
+                          }
+                          className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs text-[#3E2723] outline-none focus:border-[#7C4A21]"
+                        />
+                      </div>
+                    </div>
+
+                    {medError ? (
+                      <p className="text-xs font-semibold text-[#8E2A20]">
+                        {medError}
+                      </p>
+                    ) : null}
+
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={isSavingMed}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19] disabled:opacity-50"
+                      >
+                        {isSavingMed ? "Salvando..." : "Salvar Medicação"}
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
 
                 {data.medications.length === 0 ? (
                   <p className="text-xs text-[#8D6E63]">

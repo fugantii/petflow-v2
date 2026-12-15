@@ -21,15 +21,36 @@ export function toSaoPauloDateString(value: Date | string): string {
 }
 
 /**
+ * Normaliza horários "8:00", "08:00", "08:00:00" ou "24:00" para "HH:mm".
+ * Retorna null se o formato for inválido.
+ */
+export function normalizeTimeHHMM(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  const match = trimmed.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!match) return null;
+  let hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh === 24 && mm === 0) {
+    hh = 0;
+  }
+  if (Number.isNaN(hh) || Number.isNaN(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+/**
  * Retorna o horário atual no fuso America/Sao_Paulo no formato HH:mm.
  */
 export function getSaoPauloCurrentTimeString(baseDate = new Date()): string {
-  return new Intl.DateTimeFormat("pt-BR", {
+  const formatted = new Intl.DateTimeFormat("pt-BR", {
     timeZone: SP_TIMEZONE,
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   }).format(baseDate);
+  return normalizeTimeHHMM(formatted) ?? "09:00";
 }
 
 /**
@@ -99,8 +120,15 @@ export function getWeekdayFromDateString(dateStr: string): number {
  * Cria um Date combinando YYYY-MM-DD e HH:mm em America/Sao_Paulo (-03:00).
  */
 export function buildSaoPauloDateTime(dateStr: string, timeStr: string): Date {
-  const cleanTime = /^\d{2}:\d{2}$/.test(timeStr) ? timeStr : "09:00";
-  return new Date(`${dateStr}T${cleanTime}:00-03:00`);
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+    ? dateStr
+    : getSaoPauloTodayDateString();
+  const cleanTime = normalizeTimeHHMM(timeStr) ?? "08:00";
+  const parsed = new Date(`${safeDate}T${cleanTime}:00-03:00`);
+  if (Number.isNaN(parsed.getTime())) {
+    return new Date(`${getSaoPauloTodayDateString()}T08:00:00-03:00`);
+  }
+  return parsed;
 }
 
 /**

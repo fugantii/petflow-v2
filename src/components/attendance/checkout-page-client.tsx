@@ -272,6 +272,7 @@ export function CheckoutPageClient({
       <CheckinSheetModal
         attendanceId={sheetId}
         onClose={() => setSheetId(null)}
+        onUpdated={() => router.refresh()}
       />
 
       <CheckoutConfirmationModal
