@@ -13,6 +13,10 @@ import {
   Utensils,
 } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth-actions";
+import {
+  TutorStaysSection,
+  type TutorHotelStayItem,
+} from "@/components/tutor/tutor-stays-section";
 import { requireAuthContext } from "@/lib/auth-context";
 import { DOG_SIZE_LABELS, WEEKDAY_OPTIONS } from "@/lib/constants";
 import { formatDisplayGreetingName } from "@/lib/format";
@@ -98,6 +102,44 @@ export default async function TutorPortalPage() {
     uniqueDogsMap.set(link.dog.id, link.dog);
   }
   const dogs = Array.from(uniqueDogsMap.values());
+  const dogIds = dogs.map((d) => d.id);
+
+  const hotelStayRows =
+    dogIds.length > 0
+      ? await prisma.attendance.findMany({
+          where: {
+            tenantId: ctx.tenantId,
+            dogId: { in: dogIds },
+            modality: "HOTEL",
+            status: { in: ["PRESENT", "CHECKED_OUT"] },
+          },
+          include: {
+            dog: { select: { name: true } },
+            branch: { select: { name: true } },
+            _count: { select: { medicationItems: true } },
+          },
+          orderBy: [{ checkInAt: "desc" }, { date: "desc" }],
+          take: 25,
+        })
+      : [];
+
+  const hotelStays: TutorHotelStayItem[] = hotelStayRows.map((row) => ({
+    id: row.id,
+    dogId: row.dogId,
+    dogName: row.dog.name,
+    branchName: row.branch.name,
+    date: row.date,
+    status: row.status,
+    checkInAt: row.checkInAt ? row.checkInAt.toISOString() : null,
+    checkOutAt: row.checkOutAt ? row.checkOutAt.toISOString() : null,
+    belongingsCount: row.belongings.length,
+    medicationCount: row._count.medicationItems,
+    checkoutBelongingsConfirmed: row.checkoutBelongingsConfirmed,
+    checkoutConfirmedByName: row.checkoutConfirmedByName,
+    checkoutConfirmedAt: row.checkoutConfirmedAt
+      ? row.checkoutConfirmedAt.toISOString()
+      : null,
+  }));
 
   const hasExemptBenefit =
     ctx.exemptFromServiceFees || Boolean(directTutor?.exemptFromServiceFees);
@@ -302,6 +344,8 @@ export default async function TutorPortalPage() {
             })}
           </div>
         )}
+
+        <TutorStaysSection stays={hotelStays} />
       </main>
     </div>
   );

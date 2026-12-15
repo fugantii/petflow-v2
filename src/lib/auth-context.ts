@@ -48,10 +48,10 @@ export interface ScopedAuthContext extends AuthContext {
   activeBranch: AuthBranchSummary;
 }
 
-export async function requireAuthContext(): Promise<AuthContext> {
+export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
   const session = await auth();
   if (!session?.user?.id) {
-    redirect("/login");
+    return null;
   }
 
   const user = await prisma.user.findUnique({
@@ -71,7 +71,7 @@ export async function requireAuthContext(): Promise<AuthContext> {
   });
 
   if (!user || !user.isActive) {
-    redirect("/login");
+    return null;
   }
 
   const cookieStore = await cookies();
@@ -127,7 +127,7 @@ export async function requireAuthContext(): Promise<AuthContext> {
   });
 
   if (!tenant || (!tenant.isActive && !isSuperAdmin)) {
-    redirect("/login");
+    return null;
   }
 
   const allBranches = await prisma.branch.findMany({
@@ -178,6 +178,14 @@ export async function requireAuthContext(): Promise<AuthContext> {
     activeBranch,
     allowedBranches,
   };
+}
+
+export async function requireAuthContext(): Promise<AuthContext> {
+  const ctx = await resolveAuthContextOrNull();
+  if (!ctx) {
+    redirect("/login");
+  }
+  return ctx;
 }
 
 export async function requireScopedAuthContext(): Promise<ScopedAuthContext> {

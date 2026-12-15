@@ -73,3 +73,35 @@ export function isManagementRole(
   if (role === "TENANT_ADMIN" || role === "MANAGER") return true;
   return jobRoles.includes("ADMIN") || jobRoles.includes("MANAGER");
 }
+
+export const BELONGING_OPTIONS = [
+  "Mochila",
+  "Guia / Peitoral",
+  "Ração",
+  "Potes",
+  "Medicamentos",
+  "Caminha",
+  "Brinquedo",
+  "Tapete Higiênico",
+] as const;
+
+export const ATTENDANCE_MODALITY_OPTIONS = [
+  { value: "HOTEL", label: "Hotel" },
+  { value: "DAYCARE", label: "Creche" },
+  { value: "EXTRA", label: "Extra" },
+  { value: "REPLACEMENT", label: "Reposição" },
+  { value: "ADAPTATION", label: "Adaptação" },
+] as const;
+
+export const ATTENDANCE_MODALITY_LABELS: Record<string, string> = {
+  HOTEL: "HOTEL",
+  DAYCARE: "Dia fixo",
+  EXTRA: "Extra",
+  REPLACEMENT: "Reposição",
+  ADAPTATION: "Adaptação",
+};
+
+export const MEDICATION_FORM_LABELS: Record<string, string> = {
+  GOTAS: "Gotas",
+  COMPRIMIDO: "Comprimido",
+};

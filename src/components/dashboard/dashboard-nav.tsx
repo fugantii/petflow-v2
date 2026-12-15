@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  CalendarCheck,
+  ClipboardCheck,
   Dog,
   LayoutDashboard,
+  LogIn,
   Settings,
   Users,
   UserSquare2,
@@ -13,7 +16,15 @@ import {
 export interface DashboardNavItem {
   href: string;
   label: string;
-  iconKey: "overview" | "tutors" | "dogs" | "team" | "settings";
+  iconKey:
+    | "overview"
+    | "presence"
+    | "checkin"
+    | "checkout"
+    | "tutors"
+    | "dogs"
+    | "team"
+    | "settings";
 }
 
 interface DashboardNavProps {
@@ -23,6 +34,9 @@ interface DashboardNavProps {
 
 const ICONS = {
   overview: LayoutDashboard,
+  presence: CalendarCheck,
+  checkin: LogIn,
+  checkout: ClipboardCheck,
   tutors: UserSquare2,
   dogs: Dog,
   team: Users,
@@ -37,7 +51,7 @@ export function DashboardNav({
 
   if (variant === "mobile") {
     return (
-      <nav className="flex items-center gap-1.5 overflow-x-auto border-b border-[#E6D9C8] bg-[#FFFFFF] px-4 py-2 lg:hidden">
+      <nav className="flex items-center gap-1.5 overflow-x-auto border-b border-[#E6D9C8] bg-[#FFFFFF] px-4 py-2 lg:hidden print:hidden">
         {items.map((item) => {
           const Icon = ICONS[item.iconKey];
           const isActive =

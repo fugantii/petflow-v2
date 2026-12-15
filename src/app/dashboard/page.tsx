@@ -1,5 +1,6 @@
 import { Building2, CalendarCheck, Dog, Hotel, Users } from "lucide-react";
 import { requireAuthContext } from "@/lib/auth-context";
+import { getSaoPauloTodayDateString } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
 
 export default async function DashboardPage() {
@@ -18,7 +19,7 @@ export default async function DashboardPage() {
     );
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getSaoPauloTodayDateString();
 
   const [dogsCount, tutorsCount, attendanceCount, hotelCount] = await Promise.all([
     prisma.dog.count({

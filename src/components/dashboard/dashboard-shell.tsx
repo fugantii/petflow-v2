@@ -34,8 +34,25 @@ export function DashboardShell({ ctx, children }: DashboardShellProps) {
 
   const navItems: DashboardNavItem[] = [
     { href: "/dashboard", label: "Visão Geral", iconKey: "overview" },
+    { href: "/dashboard/presenca", label: "Presença", iconKey: "presence" },
+    {
+      href: "/dashboard/checkin",
+      label: "Check-in (Entrada)",
+      iconKey: "checkin",
+    },
+    {
+      href: "/dashboard/checkout",
+      label: "Check-out (Saída)",
+      iconKey: "checkout",
+    },
     ...(canViewTutors
-      ? [{ href: "/dashboard/tutores", label: "Tutores", iconKey: "tutors" as const }]
+      ? [
+          {
+            href: "/dashboard/tutores",
+            label: "Tutores",
+            iconKey: "tutors" as const,
+          },
+        ]
       : []),
     { href: "/dashboard/caes", label: "Cães & Vacinas", iconKey: "dogs" },
     ...(canManage
@@ -59,9 +76,9 @@ export function DashboardShell({ ctx, children }: DashboardShellProps) {
     .join(" / ");
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF6F0] text-[#3E2723]">
+    <div className="flex min-h-screen flex-col bg-[#FAF6F0] text-[#3E2723] print:bg-white">
       {ctx.isSupportMode && ctx.tenant ? (
-        <div className="sticky top-0 z-30 border-b border-[#5D3718] bg-[#3E2723] px-4 py-2.5 text-white shadow-sm">
+        <div className="sticky top-0 z-30 border-b border-[#5D3718] bg-[#3E2723] px-4 py-2.5 text-white shadow-sm print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs font-semibold sm:text-sm">
               <Headset className="h-4 w-4 shrink-0 text-[#F3D5B5]" />
@@ -90,7 +107,7 @@ export function DashboardShell({ ctx, children }: DashboardShellProps) {
       ) : null}
 
       <div className="flex min-w-0 flex-1">
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-[#E6D9C8] bg-[#FFFFFF] lg:flex">
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-[#E6D9C8] bg-[#FFFFFF] lg:flex print:hidden">
           <div className="flex h-20 items-center gap-3 border-b border-[#EFE6DA] px-5">
             {ctx.tenant?.logoUrl ? (
               <Image
@@ -140,7 +157,7 @@ export function DashboardShell({ ctx, children }: DashboardShellProps) {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-10 border-b border-[#E6D9C8] bg-[#FFFFFF]/95 backdrop-blur-xs">
+          <header className="sticky top-0 z-10 border-b border-[#E6D9C8] bg-[#FFFFFF]/95 backdrop-blur-xs print:hidden">
             <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 lg:px-8">
               <div className="flex items-center gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FAF6F0] text-[#7C4A21] lg:hidden">
@@ -193,7 +210,7 @@ export function DashboardShell({ ctx, children }: DashboardShellProps) {
 
           <DashboardNav items={navItems} variant="mobile" />
 
-          <main className="flex-1 p-5 lg:p-8">{children}</main>
+          <main className="flex-1 p-5 lg:p-8 print:p-0">{children}</main>
         </div>
       </div>
     </div>
