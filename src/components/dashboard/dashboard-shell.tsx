@@ -15,8 +15,13 @@ import {
   DashboardNav,
   type DashboardNavItem,
 } from "@/components/dashboard/dashboard-nav";
+import { MedicationAndMealAlertMonitor } from "@/components/dashboard/medication-and-meal-alert-monitor";
 import type { AuthContext } from "@/lib/auth-context";
-import { JOB_ROLE_LABELS, isManagementRole } from "@/lib/constants";
+import {
+  JOB_ROLE_LABELS,
+  canAccessCareTabs,
+  isManagementRole,
+} from "@/lib/constants";
 import { formatDisplayGreetingName } from "@/lib/format";
 
 interface DashboardShellProps {
@@ -27,6 +32,7 @@ interface DashboardShellProps {
 export function DashboardShell({ ctx, children }: DashboardShellProps) {
   const greetingName = formatDisplayGreetingName(ctx.name);
   const canManage = isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+  const canCare = canAccessCareTabs(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
   const canViewTutors =
     canManage ||
     ctx.jobRoles.includes("VET") ||
@@ -45,6 +51,25 @@ export function DashboardShell({ ctx, children }: DashboardShellProps) {
       label: "Check-out (Saída)",
       iconKey: "checkout",
     },
+    ...(canCare
+      ? [
+          {
+            href: "/dashboard/diario",
+            label: "Diário do Cão",
+            iconKey: "diary" as const,
+          },
+          {
+            href: "/dashboard/alimentacao",
+            label: "Alimentação",
+            iconKey: "feeding" as const,
+          },
+          {
+            href: "/dashboard/medicacao",
+            label: "Medicação",
+            iconKey: "medication" as const,
+          },
+        ]
+      : []),
     ...(canViewTutors
       ? [
           {
@@ -213,6 +238,10 @@ export function DashboardShell({ ctx, children }: DashboardShellProps) {
           <main className="flex-1 p-5 lg:p-8 print:p-0">{children}</main>
         </div>
       </div>
+
+      {ctx.tenantId && ctx.branchId && ctx.role !== "TUTOR" && (canCare || canManage) ? (
+        <MedicationAndMealAlertMonitor branchId={ctx.branchId} />
+      ) : null}
     </div>
   );
 }

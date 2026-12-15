@@ -27,6 +27,7 @@ Este arquivo define regras obrigatórias e inegociáveis para qualquer pessoa ou
 ## 4. Rotas Públicas Explícitas no Auth.js
 - No callback `authorized` de `src/auth.config.ts`, as rotas abaixo devem **SEMPRE** retornar `true` sem exigir autenticação:
   - `/login` e `/login/*`
+  - `/redefinir-senha` e `/redefinir-senha/*`
   - `/apresentacao` e `/apresentacao/*`
   - `/privacidade`
   - `/termos`

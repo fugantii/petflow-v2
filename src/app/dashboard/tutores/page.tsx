@@ -35,8 +35,12 @@ export default async function TutoresPage() {
     },
   });
 
+  const canManagePasswords =
+    ctx.role === "TENANT_ADMIN" || (ctx.isSuperAdmin && ctx.isSupportMode);
+
   const tutors: TutorListItem[] = rawTutors.map((t) => ({
     id: t.id,
+    userId: t.userId,
     name: t.name,
     email: t.email,
     phone: t.phone,
@@ -48,6 +52,7 @@ export default async function TutoresPage() {
     dogsCount: t._count.dogLinks,
     coTutors: t.coTutors.map((c) => ({
       id: c.id,
+      userId: c.userId,
       name: c.name,
       email: c.email,
       phone: c.phone,
@@ -56,5 +61,7 @@ export default async function TutoresPage() {
     })),
   }));
 
-  return <TutorsClient tutors={tutors} />;
+  return (
+    <TutorsClient tutors={tutors} canManagePasswords={canManagePasswords} />
+  );
 }

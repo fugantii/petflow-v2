@@ -1,0 +1,179 @@
+import { NextResponse } from "next/server";
+import { resolveAuthContextOrNull } from "@/lib/auth-context";
+import {
+  MEAL_SLOT_LABELS,
+  MEDICATION_FORM_LABELS,
+  isManagementRole,
+  type MealSlotKey,
+} from "@/lib/constants";
+import { buildSaoPauloDateTime, getSaoPauloTodayDateString } from "@/lib/date";
+import {
+  getEffectiveMealStatusForToday,
+  getPresentAttendancesForToday,
+} from "@/lib/diary-helpers";
+import { prisma } from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const ctx = await resolveAuthContextOrNull();
+  if (!ctx) {
+    return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
+  }
+
+  if (ctx.role === "TUTOR" || !ctx.tenantId || !ctx.branchId) {
+    return NextResponse.json(
+      { error: "Sem permissão para consultar alertas operacionais." },
+      { status: 403 }
+    );
+  }
+
+  const now = new Date();
+  const todaySP = getSaoPauloTodayDateString(now);
+
+  const [branch, dueDoseRows, presentAttendances] = await Promise.all([
+    prisma.branch.findFirst({
+      where: { id: ctx.branchId, tenantId: ctx.tenantId },
+      select: {
+        id: true,
+        name: true,
+        breakfastTime: true,
+        lunchTime: true,
+        dinnerTime: true,
+        medicationAdminAlertMinutes: true,
+        mealAdminAlertMinutes: true,
+      },
+    }),
+    prisma.stayMedicationDoseLog.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        branchId: ctx.branchId,
+        scheduledDate: todaySP,
+        administeredAt: null,
+        scheduledDateTime: { lte: now },
+        attendance: { status: "PRESENT" },
+      },
+      include: {
+        dog: { select: { id: true, name: true } },
+        medicationItem: {
+          select: {
+            medicationName: true,
+            dosage: true,
+            formType: true,
+          },
+        },
+      },
+      orderBy: [{ scheduledDateTime: "asc" }],
+    }),
+    getPresentAttendancesForToday(ctx.tenantId, ctx.branchId, todaySP),
+  ]);
+
+  if (!branch) {
+    return NextResponse.json(
+      { error: "Filial ativa não encontrada." },
+      { status: 404 }
+    );
+  }
+
+  const medEscalationMinutes = branch.medicationAdminAlertMinutes;
+  const mealEscalationMinutes = branch.mealAdminAlertMinutes;
+
+  const dueMedications = dueDoseRows.map((dose) => {
+    const overdueMinutes = Math.max(
+      0,
+      Math.floor((now.getTime() - dose.scheduledDateTime.getTime()) / 60_000)
+    );
+    return {
+      id: dose.id,
+      attendanceId: dose.attendanceId,
+      dogId: dose.dogId,
+      dogName: dose.dog.name,
+      medicationName: dose.medicationItem.medicationName,
+      dosage: dose.medicationItem.dosage,
+      formLabel:
+        MEDICATION_FORM_LABELS[dose.medicationItem.formType] ??
+        dose.medicationItem.formType,
+      scheduledTime: dose.scheduledTime,
+      scheduledDateTime: dose.scheduledDateTime.toISOString(),
+      overdueMinutes,
+      isAdminEscalated: overdueMinutes >= medEscalationMinutes,
+    };
+  });
+
+  const mealConfig: { key: MealSlotKey; time: string }[] = [
+    { key: "breakfast", time: branch.breakfastTime },
+    { key: "lunch", time: branch.lunchTime },
+    { key: "dinner", time: branch.dinnerTime },
+  ];
+
+  const dueMeals = mealConfig
+    .map((cfg) => {
+      const mealStart = buildSaoPauloDateTime(todaySP, cfg.time);
+      if (now < mealStart) {
+        return null;
+      }
+
+      const pendingDogs = presentAttendances
+        .filter((att) => {
+          const enabled =
+            cfg.key === "breakfast"
+              ? att.breakfastEnabled
+              : cfg.key === "lunch"
+                ? att.lunchEnabled
+                : att.dinnerEnabled;
+          if (!enabled) return false;
+          return !getEffectiveMealStatusForToday(att, cfg.key, todaySP);
+        })
+        .map((att) => ({
+          attendanceId: att.id,
+          dogId: att.dogId,
+          dogName: att.dog.name,
+        }));
+
+      if (pendingDogs.length === 0) {
+        return null;
+      }
+
+      const overdueMinutes = Math.max(
+        0,
+        Math.floor((now.getTime() - mealStart.getTime()) / 60_000)
+      );
+
+      return {
+        key: `${todaySP}-${cfg.key}`,
+        meal: cfg.key,
+        mealLabel: MEAL_SLOT_LABELS[cfg.key],
+        scheduledTime: cfg.time,
+        overdueMinutes,
+        isAdminEscalated: overdueMinutes >= mealEscalationMinutes,
+        pendingDogs,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+  const isAdminOrManager = isManagementRole(
+    ctx.role,
+    ctx.jobRoles,
+    ctx.isSuperAdmin
+  );
+  const isMonitorOrStaff =
+    ctx.jobRoles.includes("MONITOR") || ctx.role === "STAFF";
+
+  return NextResponse.json({
+    branchId: branch.id,
+    branchName: branch.name,
+    todaySP,
+    roles: {
+      isMonitorOrStaff,
+      isAdminOrManager,
+    },
+    config: {
+      medicationAdminAlertMinutes: medEscalationMinutes,
+      mealAdminAlertMinutes: mealEscalationMinutes,
+    },
+    dueMedications,
+    escalatedMedications: dueMedications.filter((m) => m.isAdminEscalated),
+    dueMeals,
+    escalatedMeals: dueMeals.filter((m) => m.isAdminEscalated),
+  });
+}

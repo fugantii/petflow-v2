@@ -4,10 +4,14 @@ import { prisma } from "@/lib/prisma";
 
 interface TenantLoginPageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ reset?: string }>;
 }
 
-export default async function TenantLoginPage({ params }: TenantLoginPageProps) {
-  const { slug } = await params;
+export default async function TenantLoginPage({
+  params,
+  searchParams,
+}: TenantLoginPageProps) {
+  const [{ slug }, sp] = await Promise.all([params, searchParams]);
 
   const tenant = await prisma.tenant.findUnique({
     where: { slug: slug.toLowerCase() },
@@ -28,6 +32,7 @@ export default async function TenantLoginPage({ params }: TenantLoginPageProps) 
       tenantSlug={tenant.slug}
       tenantName={tenant.name}
       logoUrl={tenant.logoUrl}
+      resetSuccess={sp.reset === "1"}
     />
   );
 }

@@ -19,9 +19,15 @@ import {
   removeCoTutorAction,
   saveTutorAction,
 } from "@/app/actions/tutor-actions";
+import {
+  AdminPasswordButtons,
+  AdminPasswordModals,
+  useAdminPasswordManager,
+} from "@/components/dashboard/admin-password-manager";
 
 export interface CoTutorItem {
   id: string;
+  userId: string | null;
   name: string;
   email: string;
   phone: string;
@@ -31,6 +37,7 @@ export interface CoTutorItem {
 
 export interface TutorListItem {
   id: string;
+  userId: string | null;
   name: string;
   email: string;
   phone: string;
@@ -45,11 +52,16 @@ export interface TutorListItem {
 
 interface TutorsClientProps {
   tutors: TutorListItem[];
+  canManagePasswords: boolean;
 }
 
-export function TutorsClient({ tutors }: TutorsClientProps) {
+export function TutorsClient({
+  tutors,
+  canManagePasswords,
+}: TutorsClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const passwordManager = useAdminPasswordManager();
   const [search, setSearch] = useState("");
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -273,6 +285,18 @@ export function TutorsClient({ tutors }: TutorsClientProps) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {canManagePasswords && tutor.userId ? (
+                    <AdminPasswordButtons
+                      compact
+                      target={{
+                        userId: tutor.userId,
+                        name: tutor.name,
+                        email: tutor.email,
+                      }}
+                      onResendInitial={passwordManager.requestInitialPassword}
+                      onSendReset={passwordManager.requestPasswordReset}
+                    />
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => openCoTutorModal(tutor)}
@@ -301,34 +325,53 @@ export function TutorsClient({ tutors }: TutorsClientProps) {
                     {tutor.coTutors.map((co) => (
                       <div
                         key={co.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0] px-3 py-2 text-xs"
+                        className="flex flex-col gap-2 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0] px-3 py-2.5 text-xs"
                       >
-                        <div>
-                          <p className="font-semibold text-[#3E2723]">
-                            {co.name}{" "}
-                            <span className="font-normal text-[#6D4C41]">
-                              ({co.relationship})
-                            </span>
-                          </p>
-                          <p className="text-[#6D4C41]">
-                            {co.email} • {co.phone}
-                          </p>
-                          {co.hasOwnUser ? (
-                            <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#2E6B24]">
-                              <UserCheck className="h-3 w-3" />
-                              Login próprio ativo
-                            </span>
-                          ) : null}
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-[#3E2723]">
+                              {co.name}{" "}
+                              <span className="font-normal text-[#6D4C41]">
+                                ({co.relationship})
+                              </span>
+                            </p>
+                            <p className="text-[#6D4C41]">
+                              {co.email} • {co.phone}
+                            </p>
+                            {co.hasOwnUser ? (
+                              <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#2E6B24]">
+                                <UserCheck className="h-3 w-3" />
+                                Login próprio ativo
+                              </span>
+                            ) : null}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleRemoveCoTutor(co.id)}
+                            aria-label={`Remover ${co.name}`}
+                            className="cursor-pointer rounded-lg p-1.5 text-[#8E2A20] hover:bg-[#FDF3F2]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          disabled={isPending}
-                          onClick={() => handleRemoveCoTutor(co.id)}
-                          aria-label={`Remover ${co.name}`}
-                          className="cursor-pointer rounded-lg p-1.5 text-[#8E2A20] hover:bg-[#FDF3F2]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+
+                        {canManagePasswords && co.userId ? (
+                          <div className="flex flex-wrap items-center gap-1.5 border-t border-[#E6D9C8] pt-2">
+                            <AdminPasswordButtons
+                              compact
+                              target={{
+                                userId: co.userId,
+                                name: co.name,
+                                email: co.email,
+                              }}
+                              onResendInitial={
+                                passwordManager.requestInitialPassword
+                              }
+                              onSendReset={passwordManager.requestPasswordReset}
+                            />
+                          </div>
+                        ) : null}
                       </div>
                     ))}
                   </div>
@@ -583,6 +626,8 @@ export function TutorsClient({ tutors }: TutorsClientProps) {
           </div>
         </div>
       ) : null}
+
+      <AdminPasswordModals manager={passwordManager} />
     </div>
   );
 }

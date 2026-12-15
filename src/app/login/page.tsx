@@ -1,5 +1,10 @@
 import { LoginForm } from "@/components/auth/login-form";
 
-export default function LoginPage() {
-  return <LoginForm />;
+interface LoginPageProps {
+  searchParams: Promise<{ reset?: string }>;
+}
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const sp = await searchParams;
+  return <LoginForm resetSuccess={sp.reset === "1"} />;
 }

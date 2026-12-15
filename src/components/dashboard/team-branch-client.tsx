@@ -18,6 +18,11 @@ import {
   saveTeamMemberAction,
 } from "@/app/actions/team-actions";
 import {
+  AdminPasswordButtons,
+  AdminPasswordModals,
+  useAdminPasswordManager,
+} from "@/components/dashboard/admin-password-manager";
+import {
   JOB_ROLES,
   JOB_ROLE_LABELS,
   deriveRoleFromJobRoles,
@@ -55,6 +60,7 @@ export interface BranchItem {
 interface TeamBranchClientProps {
   members: TeamMemberItem[];
   branches: BranchItem[];
+  canManagePasswords: boolean;
 }
 
 const JOB_ROLE_BADGE_CLASS: Record<string, string> = {
@@ -65,9 +71,14 @@ const JOB_ROLE_BADGE_CLASS: Record<string, string> = {
   BATHER: "bg-[#FDF2EA] text-[#9A4B16]",
 };
 
-export function TeamBranchClient({ members, branches }: TeamBranchClientProps) {
+export function TeamBranchClient({
+  members,
+  branches,
+  canManagePasswords,
+}: TeamBranchClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const passwordManager = useAdminPasswordManager();
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -365,14 +376,28 @@ export function TeamBranchClient({ members, branches }: TeamBranchClientProps) {
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openEditMemberModal(member)}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-medium text-[#3E2723] hover:bg-[#FAF6F0]"
-                        >
-                          <Edit3 className="h-3.5 w-3.5 text-[#7C4A21]" />
-                          Editar
-                        </button>
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {canManagePasswords ? (
+                            <AdminPasswordButtons
+                              compact
+                              target={{
+                                userId: member.id,
+                                name: member.name,
+                                email: member.email,
+                              }}
+                              onResendInitial={passwordManager.requestInitialPassword}
+                              onSendReset={passwordManager.requestPasswordReset}
+                            />
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => openEditMemberModal(member)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-medium text-[#3E2723] hover:bg-[#FAF6F0]"
+                          >
+                            <Edit3 className="h-3.5 w-3.5 text-[#7C4A21]" />
+                            Editar
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -891,6 +916,8 @@ export function TeamBranchClient({ members, branches }: TeamBranchClientProps) {
           </div>
         </div>
       ) : null}
+
+      <AdminPasswordModals manager={passwordManager} />
     </div>
   );
 }

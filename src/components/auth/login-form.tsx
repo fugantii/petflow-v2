@@ -10,6 +10,7 @@ interface LoginFormProps {
   tenantSlug?: string;
   tenantName?: string;
   logoUrl?: string | null;
+  resetSuccess?: boolean;
 }
 
 const initialState: LoginActionState = {};
@@ -18,6 +19,7 @@ export function LoginForm({
   tenantSlug,
   tenantName,
   logoUrl,
+  resetSuccess = false,
 }: LoginFormProps) {
   const [state, formAction, isPending] = useActionState(
     loginAction,
@@ -56,6 +58,12 @@ export function LoginForm({
         </div>
 
         <form action={formAction} className="space-y-4">
+          {resetSuccess ? (
+            <div className="rounded-xl border border-[#CFE2C8] bg-[#F3F9F0] px-3.5 py-2.5 text-sm font-medium text-[#2B5924]">
+              Senha redefinida com sucesso! Entre com sua nova senha.
+            </div>
+          ) : null}
+
           {tenantSlug ? (
             <input type="hidden" name="tenantSlug" value={tenantSlug} />
           ) : null}

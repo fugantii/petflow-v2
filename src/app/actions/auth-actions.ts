@@ -1,7 +1,9 @@
 "use server";
 
+import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
 import { signIn, signOut } from "@/auth";
 import {
@@ -10,8 +12,13 @@ import {
   SUPPORT_TENANT_COOKIE,
   requireAuthContext,
 } from "@/lib/auth-context";
+import { prisma } from "@/lib/prisma";
 
 export interface LoginActionState {
+  error?: string;
+}
+
+export interface ResetPasswordActionState {
   error?: string;
 }
 
@@ -76,4 +83,89 @@ export async function setActiveBranchAction(branchId: string) {
   });
 
   revalidatePath("/dashboard", "layout");
+}
+
+export async function resetPasswordWithTokenAction(
+  _prevState: ResetPasswordActionState,
+  formData: FormData
+): Promise<ResetPasswordActionState> {
+  const token = String(formData.get("token") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+  const confirmPassword = String(formData.get("confirmPassword") ?? "");
+
+  if (!token) {
+    return { error: "Token de redefinição inválido." };
+  }
+
+  if (password.length < 6) {
+    return { error: "A nova senha deve ter pelo menos 6 caracteres." };
+  }
+
+  if (password !== confirmPassword) {
+    return { error: "A confirmação da senha não confere." };
+  }
+
+  const tokenRecord = await prisma.passwordResetToken.findUnique({
+    where: { token },
+    include: {
+      user: {
+        select: {
+          id: true,
+          isActive: true,
+          tenant: { select: { slug: true } },
+        },
+      },
+    },
+  });
+
+  if (
+    !tokenRecord ||
+    tokenRecord.usedAt !== null ||
+    tokenRecord.expiresAt <= new Date() ||
+    !tokenRecord.user.isActive
+  ) {
+    return {
+      error:
+        "Este link de redefinição é inválido ou expirou. Solicite um novo ao administrador da creche.",
+    };
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  const now = new Date();
+
+  const updated = await prisma.$transaction(async (tx) => {
+    // Marca o token apenas se ainda não foi usado (evita race condition)
+    const claim = await tx.passwordResetToken.updateMany({
+      where: {
+        id: tokenRecord.id,
+        usedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { usedAt: now },
+    });
+
+    if (claim.count !== 1) {
+      return false;
+    }
+
+    await tx.user.update({
+      where: { id: tokenRecord.userId },
+      data: {
+        passwordHash,
+        mustChangePassword: false,
+      },
+    });
+
+    return true;
+  });
+
+  if (!updated) {
+    return {
+      error:
+        "Este link de redefinição já foi utilizado ou expirou. Solicite um novo ao administrador.",
+    };
+  }
+
+  const tenantSlug = tokenRecord.user.tenant?.slug;
+  redirect(tenantSlug ? `/login/${tenantSlug}?reset=1` : "/login?reset=1");
 }

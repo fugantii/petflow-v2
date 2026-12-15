@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   ArrowLeft,
+  BookOpenText,
   CalendarDays,
   Dog as DogIcon,
   LogOut,
@@ -18,7 +19,14 @@ import {
   type TutorHotelStayItem,
 } from "@/components/tutor/tutor-stays-section";
 import { requireAuthContext } from "@/lib/auth-context";
-import { DOG_SIZE_LABELS, WEEKDAY_OPTIONS } from "@/lib/constants";
+import {
+  DOG_SIZE_LABELS,
+  MEAL_STATUS_LABELS,
+  STOOL_STATUS_LABELS,
+  WEEKDAY_OPTIONS,
+} from "@/lib/constants";
+import { getSaoPauloTodayDateString } from "@/lib/date";
+import { getEffectiveMealStatusForToday } from "@/lib/diary-helpers";
 import { formatDisplayGreetingName } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 
@@ -103,25 +111,53 @@ export default async function TutorPortalPage() {
   }
   const dogs = Array.from(uniqueDogsMap.values());
   const dogIds = dogs.map((d) => d.id);
+  const todaySP = getSaoPauloTodayDateString();
 
-  const hotelStayRows =
+  const [hotelStayRows, todayDiaryRows] =
     dogIds.length > 0
-      ? await prisma.attendance.findMany({
-          where: {
-            tenantId: ctx.tenantId,
-            dogId: { in: dogIds },
-            modality: "HOTEL",
-            status: { in: ["PRESENT", "CHECKED_OUT"] },
-          },
-          include: {
-            dog: { select: { name: true } },
-            branch: { select: { name: true } },
-            _count: { select: { medicationItems: true } },
-          },
-          orderBy: [{ checkInAt: "desc" }, { date: "desc" }],
-          take: 25,
-        })
-      : [];
+      ? await Promise.all([
+          prisma.attendance.findMany({
+            where: {
+              tenantId: ctx.tenantId,
+              dogId: { in: dogIds },
+              modality: "HOTEL",
+              status: { in: ["PRESENT", "CHECKED_OUT"] },
+            },
+            include: {
+              dog: { select: { name: true } },
+              branch: { select: { name: true } },
+              _count: { select: { medicationItems: true } },
+            },
+            orderBy: [{ checkInAt: "desc" }, { date: "desc" }],
+            take: 25,
+          }),
+          prisma.attendance.findMany({
+            where: {
+              tenantId: ctx.tenantId,
+              dogId: { in: dogIds },
+              OR: [
+                {
+                  date: todaySP,
+                  status: { in: ["PRESENT", "CHECKED_OUT"] },
+                },
+                {
+                  modality: "HOTEL",
+                  status: "PRESENT",
+                  date: { lt: todaySP },
+                },
+              ],
+            },
+            orderBy: [{ checkInAt: "desc" }, { id: "desc" }],
+          }),
+        ])
+      : [[], []];
+
+  const todayDiaryByDogId = new Map<string, (typeof todayDiaryRows)[number]>();
+  for (const row of todayDiaryRows) {
+    if (!todayDiaryByDogId.has(row.dogId)) {
+      todayDiaryByDogId.set(row.dogId, row);
+    }
+  }
 
   const hotelStays: TutorHotelStayItem[] = hotelStayRows.map((row) => ({
     id: row.id,
@@ -238,6 +274,45 @@ export default async function TutorPortalPage() {
                 dog.hasDinner ? "Jantar" : null,
               ].filter(Boolean);
 
+              const todayDiary = todayDiaryByDogId.get(dog.id);
+              const todayDiaryMeals = todayDiary
+                ? [
+                    todayDiary.breakfastEnabled
+                      ? {
+                          label: "Café da Manhã",
+                          status: getEffectiveMealStatusForToday(
+                            todayDiary,
+                            "breakfast",
+                            todaySP
+                          ),
+                        }
+                      : null,
+                    todayDiary.lunchEnabled
+                      ? {
+                          label: "Almoço",
+                          status: getEffectiveMealStatusForToday(
+                            todayDiary,
+                            "lunch",
+                            todaySP
+                          ),
+                        }
+                      : null,
+                    todayDiary.dinnerEnabled
+                      ? {
+                          label: "Jantar",
+                          status: getEffectiveMealStatusForToday(
+                            todayDiary,
+                            "dinner",
+                            todaySP
+                          ),
+                        }
+                      : null,
+                  ].filter(
+                    (item): item is { label: string; status: string | null } =>
+                      Boolean(item)
+                  )
+                : [];
+
               return (
                 <div
                   key={dog.id}
@@ -297,6 +372,76 @@ export default async function TutorPortalPage() {
                       <p className="mt-1">{dog.feedingInstructions}</p>
                     ) : null}
                   </div>
+
+                  {todayDiary ? (
+                    <div className="mt-3 space-y-2 rounded-xl border border-[#E6D9C8] bg-[#FAF6F0]/70 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 font-semibold text-[#7C4A21]">
+                          <BookOpenText className="h-3.5 w-3.5" />
+                          Diário de Hoje
+                        </span>
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#3E2723] border border-[#E6D9C8]">
+                          {todayDiary.status === "PRESENT"
+                            ? "Na unidade agora"
+                            : "Saída registrada"}
+                        </span>
+                      </div>
+
+                      {todayDiaryMeals.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {todayDiaryMeals.map((m) => (
+                            <span
+                              key={m.label}
+                              className="rounded-lg border border-[#DFD2C0] bg-white px-2.5 py-1 text-[11px] font-medium text-[#3E2723]"
+                            >
+                              <strong>{m.label}:</strong>{" "}
+                              {m.status
+                                ? MEAL_STATUS_LABELS[m.status] ?? m.status
+                                : "Aguardando registro"}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {todayDiary.stoolStatus ? (
+                        <p className="text-[#3E2723]">
+                          <strong>Fezes:</strong>{" "}
+                          {STOOL_STATUS_LABELS[todayDiary.stoolStatus] ??
+                            todayDiary.stoolStatus}
+                        </p>
+                      ) : null}
+
+                      {todayDiary.behaviors.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {todayDiary.behaviors.map((b) => (
+                            <span
+                              key={b}
+                              className="rounded-full bg-[#EFE6DA] px-2 py-0.5 text-[11px] font-medium text-[#5D3718]"
+                            >
+                              {b}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {todayDiary.diaryNotes ? (
+                        <p className="rounded-lg bg-white px-2.5 py-1.5 text-[#3E2723] border border-[#EFE6DA]">
+                          {todayDiary.diaryNotes}
+                        </p>
+                      ) : null}
+
+                      {todayDiary.photoOfDayUrl ? (
+                        <div className="overflow-hidden rounded-lg border border-[#E6D9C8] bg-white p-1.5">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={todayDiary.photoOfDayUrl}
+                            alt={`Foto do dia de ${dog.name}`}
+                            className="mx-auto max-h-48 w-auto rounded object-contain"
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   <div className="mt-3 border-t border-[#EFE6DA] pt-3">
                     <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#3E2723]">

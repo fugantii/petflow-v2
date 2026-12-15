@@ -376,6 +376,9 @@ export async function performCheckinAction(
     revalidatePath("/dashboard/presenca");
     revalidatePath("/dashboard/checkin");
     revalidatePath("/dashboard/checkout");
+    revalidatePath("/dashboard/diario");
+    revalidatePath("/dashboard/alimentacao");
+    revalidatePath("/dashboard/medicacao");
     revalidatePath("/tutor");
 
     return {
@@ -537,6 +540,7 @@ export async function addMedicationToAttendanceAction(
 
     revalidatePath("/dashboard/presenca");
     revalidatePath("/dashboard/checkout");
+    revalidatePath("/dashboard/medicacao");
     revalidatePath("/tutor");
 
     return {

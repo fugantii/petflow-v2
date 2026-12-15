@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BookOpenText,
   CalendarCheck,
   ClipboardCheck,
   Dog,
   LayoutDashboard,
   LogIn,
+  Pill,
   Settings,
   Users,
   UserSquare2,
+  Utensils,
 } from "lucide-react";
 
 export interface DashboardNavItem {
@@ -21,6 +24,9 @@ export interface DashboardNavItem {
     | "presence"
     | "checkin"
     | "checkout"
+    | "diary"
+    | "feeding"
+    | "medication"
     | "tutors"
     | "dogs"
     | "team"
@@ -37,6 +43,9 @@ const ICONS = {
   presence: CalendarCheck,
   checkin: LogIn,
   checkout: ClipboardCheck,
+  diary: BookOpenText,
+  feeding: Utensils,
+  medication: Pill,
   tutors: UserSquare2,
   dogs: Dog,
   team: Users,

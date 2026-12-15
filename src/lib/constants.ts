@@ -74,6 +74,60 @@ export function isManagementRole(
   return jobRoles.includes("ADMIN") || jobRoles.includes("MANAGER");
 }
 
+export function canAccessCareTabs(
+  role: UserRole,
+  jobRoles: string[],
+  isSuperAdmin = false
+): boolean {
+  if (isManagementRole(role, jobRoles, isSuperAdmin)) return true;
+  return jobRoles.includes("MONITOR") || jobRoles.includes("VET");
+}
+
+export type MealSlotKey = "breakfast" | "lunch" | "dinner";
+
+export const MEAL_SLOT_LABELS: Record<MealSlotKey, string> = {
+  breakfast: "Café da Manhã",
+  lunch: "Almoço",
+  dinner: "Jantar",
+};
+
+export const MEAL_STATUS_OPTIONS = [
+  { value: "COMEU_TUDO", label: "Comeu tudo" },
+  { value: "METADE", label: "Metade" },
+  { value: "RECUSOU", label: "Recusou" },
+] as const;
+
+export const MEAL_STATUS_LABELS: Record<string, string> = {
+  COMEU_TUDO: "Comeu tudo",
+  METADE: "Metade",
+  RECUSOU: "Recusou",
+};
+
+export const STOOL_STATUS_OPTIONS = [
+  { value: "NORMAL", label: "Normal" },
+  { value: "MOLE", label: "Mole" },
+  { value: "DIARREIA", label: "Diarreia" },
+  { value: "NAO_EVACUOU", label: "Não evacuou" },
+] as const;
+
+export const STOOL_STATUS_LABELS: Record<string, string> = {
+  NORMAL: "Normal",
+  MOLE: "Mole",
+  DIARREIA: "Diarreia",
+  NAO_EVACUOU: "Não evacuou",
+};
+
+export const DIARY_BEHAVIOR_OPTIONS = [
+  "Sociável",
+  "Brincou muito",
+  "Agitado",
+  "Calmo",
+  "Cansado",
+  "Brincou na água",
+  "Dormiu bem",
+  "Ansioso",
+] as const;
+
 export const BELONGING_OPTIONS = [
   "Mochila",
   "Guia / Peitoral",

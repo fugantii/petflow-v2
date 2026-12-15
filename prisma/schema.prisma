@@ -200,19 +200,34 @@ model User {
   allowedBranchIds      String[]  @default([])
   isAlsoTutor           Boolean   @default(false)
   exemptFromServiceFees Boolean   @default(false)
+  mustChangePassword    Boolean   @default(false)
   isActive              Boolean   @default(true)
   lgpdAcceptedAt        DateTime?
   lgpdAcceptedIp        String?
   createdAt             DateTime  @default(now())
 
-  tenant         Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  tutorProfile   Tutor?
-  coTutorProfile CoTutor?
-  expenseEntries ExpenseEntry[]
-  payrollRecords StaffPayrollRecord[]
-  sentMessages   Message[]
+  tenant              Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tutorProfile        Tutor?
+  coTutorProfile      CoTutor?
+  expenseEntries      ExpenseEntry[]
+  payrollRecords      StaffPayrollRecord[]
+  sentMessages        Message[]
+  passwordResetTokens PasswordResetToken[]
 
   @@index([tenantId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  token     String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // ============================================================================

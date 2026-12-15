@@ -61,5 +61,14 @@ export default async function EquipePage() {
     maxHotelCapacity: b.maxHotelCapacity,
   }));
 
-  return <TeamBranchClient members={members} branches={branches} />;
+  const canManagePasswords =
+    ctx.role === "TENANT_ADMIN" || (ctx.isSuperAdmin && ctx.isSupportMode);
+
+  return (
+    <TeamBranchClient
+      members={members}
+      branches={branches}
+      canManagePasswords={canManagePasswords}
+    />
+  );
 }

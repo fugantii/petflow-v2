@@ -3,6 +3,7 @@ import type { UserRole } from "@prisma/client";
 
 const PUBLIC_EXACT_ROUTES = new Set([
   "/login",
+  "/redefinir-senha",
   "/apresentacao",
   "/privacidade",
   "/termos",
@@ -11,6 +12,7 @@ const PUBLIC_EXACT_ROUTES = new Set([
 
 const PUBLIC_PREFIX_ROUTES = [
   "/login/",
+  "/redefinir-senha/",
   "/apresentacao/",
   "/api/auth/",
 ];
