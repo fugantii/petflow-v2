@@ -22,7 +22,15 @@ interface ChatMessage {
 interface NescauWidgetProps {
   contextMode: "dashboard" | "tutor";
   tenantName?: string;
+  isSuperAdmin?: boolean;
 }
+
+const QUICK_START_CHIPS = [
+  "Qual é a sua história?",
+  "Curiosidade sobre lobos e cães",
+  "Como funciona a adaptação?",
+  "Horários e regras da creche",
+] as const;
 
 interface BrowserSpeechRecognition {
   lang: string;
@@ -49,10 +57,14 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 export function NescauWidget({
   contextMode,
   tenantName = "PetFlow",
+  isSuperAdmin = false,
 }: NescauWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [engineStatus, setEngineStatus] = useState<"gemini" | "fallback" | null>(
+    null
+  );
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -178,10 +190,17 @@ export function NescauWidget({
     }
   }
 
-  async function handleSend(e: React.FormEvent) {
-    e.preventDefault();
-    const trimmed = input.trim().slice(0, 1000);
+  async function sendQuestion(rawText: string) {
+    const trimmed = rawText.trim().slice(0, 500);
     if (!trimmed || isLoading) return;
+
+    const historyPayload = messages
+      .filter((m) => m.id !== "welcome")
+      .slice(-8)
+      .map((m) => ({
+        role: m.role,
+        text: m.content.slice(0, 500),
+      }));
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
@@ -189,8 +208,7 @@ export function NescauWidget({
       content: trimmed,
     };
 
-    const nextMessages = [...messages, userMsg];
-    setMessages(nextMessages);
+    setMessages((prev) => [...prev, userMsg]);
     setInput("");
     setIsLoading(true);
 
@@ -201,14 +219,20 @@ export function NescauWidget({
         body: JSON.stringify({
           message: trimmed,
           contextMode,
-          history: nextMessages.slice(-6).map((m) => ({
-            role: m.role,
-            content: m.content.slice(0, 1000),
-          })),
+          history: historyPayload,
         }),
       });
 
-      const data = (await res.json()) as { reply?: string; error?: string };
+      const data = (await res.json()) as {
+        reply?: string;
+        error?: string;
+        engine?: "gemini" | "fallback";
+      };
+
+      if (res.ok && data.engine) {
+        setEngineStatus(data.engine);
+      }
+
       const replyContent =
         res.ok && data.reply
           ? data.reply
@@ -238,47 +262,61 @@ export function NescauWidget({
     }
   }
 
+  async function handleSend(e: React.FormEvent) {
+    e.preventDefault();
+    await sendQuestion(input);
+  }
+
   return (
     <div className="fixed bottom-5 right-5 z-40 print:hidden">
       {isOpen ? (
         <div className="flex h-[480px] w-[min(92vw,370px)] flex-col overflow-hidden rounded-2xl border border-[#DFD2C0] bg-[#FFFFFF] shadow-2xl">
           {/* Header Sépia */}
-          <div className="flex items-center justify-between gap-3 border-b border-[#E6D9C8] bg-[#7C4A21] px-4 py-3 text-white">
-            <div className="flex items-center gap-2.5">
-              {!avatarError ? (
-                <Image
-                  src="/images/nescau-avatar.jpg"
-                  alt="nescAU"
-                  width={36}
-                  height={36}
-                  unoptimized
-                  onError={() => setAvatarError(true)}
-                  className="h-9 w-9 rounded-full border border-white/40 bg-white object-contain"
-                />
-              ) : (
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white">
-                  <Sparkles className="h-4 w-4" />
+          <div className="border-b border-[#E6D9C8] bg-[#7C4A21] text-white">
+            <div className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="flex items-center gap-2.5">
+                {!avatarError ? (
+                  <Image
+                    src="/images/nescau-avatar.jpg"
+                    alt="nescAU"
+                    width={36}
+                    height={36}
+                    unoptimized
+                    onError={() => setAvatarError(true)}
+                    className="h-9 w-9 rounded-full border border-white/40 bg-white object-contain"
+                  />
+                ) : (
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white">
+                    <Sparkles className="h-4 w-4" />
+                  </div>
+                )}
+                <div>
+                  <p className="text-sm font-bold leading-tight">nescAU</p>
+                  <p className="text-[11px] text-[#F3D5B5]">
+                    Assistente Virtual PetFlow
+                  </p>
                 </div>
-              )}
-              <div>
-                <p className="text-sm font-bold leading-tight">nescAU</p>
-                <p className="text-[11px] text-[#F3D5B5]">
-                  Assistente Virtual PetFlow
-                </p>
               </div>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                stopSpeaking();
-                setIsOpen(false);
-              }}
-              className="cursor-pointer rounded-lg p-1.5 text-white/90 transition hover:bg-white/15"
-              aria-label="Fechar nescAU"
-            >
-              <X className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeaking();
+                  setIsOpen(false);
+                }}
+                className="cursor-pointer rounded-lg p-1.5 text-white/90 transition hover:bg-white/15"
+                aria-label="Fechar nescAU"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {isSuperAdmin && engineStatus ? (
+              <div className="border-t border-white/15 bg-[#6A3D1A] px-4 py-1 text-[10px] font-medium text-[#F3D5B5]">
+                {engineStatus === "gemini"
+                  ? "IA ativa"
+                  : "Modo local — configure GEMINI_API_KEY"}
+              </div>
+            ) : null}
           </div>
 
           {/* Histórico */}
@@ -325,6 +363,21 @@ export function NescauWidget({
               );
             })}
 
+            {messages.length === 1 && !isLoading ? (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {QUICK_START_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => void sendQuestion(chip)}
+                    className="cursor-pointer rounded-full border border-[#DFD2C0] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#7C4A21] shadow-2xs transition hover:bg-[#EFE6DA]"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
             {isLoading ? (
               <div className="flex items-start">
                 <div className="inline-flex items-center gap-2 rounded-2xl border border-[#E6D9C8] bg-white px-3.5 py-2 text-xs text-[#6D4C41]">
@@ -366,7 +419,7 @@ export function NescauWidget({
 
             <input
               type="text"
-              maxLength={1000}
+              maxLength={500}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={

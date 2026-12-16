@@ -404,6 +404,7 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
       <NescauWidget
         contextMode="dashboard"
         tenantName={ctx.tenant?.name ?? "PetFlow"}
+        isSuperAdmin={ctx.isSuperAdmin}
       />
     ) : null;
 

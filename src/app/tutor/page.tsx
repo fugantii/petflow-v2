@@ -746,6 +746,7 @@ export default async function TutorPortalPage() {
       <NescauWidget
         contextMode="tutor"
         tenantName={ctx.tenant?.name ?? "PetFlow"}
+        isSuperAdmin={ctx.isSuperAdmin}
       />
     </div>
   );
