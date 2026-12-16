@@ -415,10 +415,16 @@ export function PresenceClient({
                           {notice.estimatedTime}
                         </span>
                       ) : null}
-                      {notice.viaGps ? (
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
-                          Confirmado via GPS
-                        </span>
+                      {notice.arrivedAtGate ? (
+                        notice.viaGps ? (
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                            Confirmado via GPS
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                            Confirmado Manualmente
+                          </span>
+                        )
                       ) : null}
                     </div>
                     <p className="mt-1 text-sm font-bold text-[#3E2723]">

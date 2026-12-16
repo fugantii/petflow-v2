@@ -61,10 +61,6 @@ import {
 import { formatDateBR, formatTimeSP } from "@/lib/date";
 import { sanitizeContractHtml } from "@/lib/html-security";
 import {
-  calculateHaversineDistanceMeters,
-  formatDistanceLabel,
-} from "@/lib/geo";
-import {
   formatCurrencyBRL,
   formatReferenceMonthLabel,
 } from "@/lib/pricing";
@@ -316,8 +312,8 @@ export function TutorPortalClient({
   const [isLgpdModalOpen, setIsLgpdModalOpen] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsWarning, setGpsWarning] = useState<{
-    distanceLabel: string;
-    coords: { latitude: number; longitude: number };
+    distanceMeters: number;
+    radiusMeters: number;
   } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
@@ -480,17 +476,33 @@ export function TutorPortalClient({
   }
 
   function submitGateArrival(
-    viaGps: boolean,
+    useGps: boolean,
     coords?: { latitude: number; longitude: number } | null
   ) {
     setFeedback(null);
     startTransition(async () => {
       const res = await confirmGateArrivalAction({
         dogIds: selectedPickupDogIds,
-        viaGps,
-        latitude: coords?.latitude ?? null,
-        longitude: coords?.longitude ?? null,
+        useGps,
+        tutorLatitude: coords?.latitude ?? null,
+        tutorLongitude: coords?.longitude ?? null,
       });
+
+      if (res.outOfRange && res.distanceMeters != null && res.radiusMeters != null) {
+        setGpsWarning({
+          distanceMeters: res.distanceMeters,
+          radiusMeters: res.radiusMeters,
+        });
+        setGpsError(null);
+        return;
+      }
+
+      if (res.branchNotConfigured) {
+        setGpsWarning(null);
+        setGpsError(res.message);
+        return;
+      }
+
       setIsLgpdModalOpen(false);
       setGpsWarning(null);
       setGpsError(null);
@@ -518,30 +530,6 @@ export function TutorPortalClient({
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
         };
-
-        const firstSelected = presentDogs.find((d) =>
-          selectedPickupDogIds.includes(d.id)
-        );
-        if (
-          firstSelected?.branchLatitude != null &&
-          firstSelected?.branchLongitude != null
-        ) {
-          const dist = calculateHaversineDistanceMeters(
-            coords.latitude,
-            coords.longitude,
-            firstSelected.branchLatitude,
-            firstSelected.branchLongitude
-          );
-          const radiusMeters = firstSelected.branchGeofenceRadiusMeters ?? 200;
-          if (dist > radiusMeters) {
-            setGpsWarning({
-              distanceLabel: formatDistanceLabel(dist),
-              coords,
-            });
-            return;
-          }
-        }
-
         submitGateArrival(true, coords);
       },
       (err) => {
@@ -552,7 +540,7 @@ export function TutorPortalClient({
             : "Não foi possível obter sua localização agora. Você pode confirmar manualmente sem GPS."
         );
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 12000 }
     );
   }
 
@@ -1629,19 +1617,23 @@ export function TutorPortalClient({
             </div>
 
             {gpsWarning ? (
-              <div className="mt-3 space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
-                <p className="font-semibold">
-                  Você parece estar a cerca de {gpsWarning.distanceLabel} da
-                  unidade, mas pode confirmar mesmo assim caso o GPS do aparelho
-                  esteja impreciso.
+              <div className="mt-3 space-y-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+                <p className="leading-relaxed">
+                  Você parece estar a aproximadamente{" "}
+                  <strong>{gpsWarning.distanceMeters}m</strong> da unidade (raio
+                  configurado: <strong>{gpsWarning.radiusMeters}m</strong>).
+                  Aproxime-se da portaria para confirmar via GPS ou use a
+                  confirmação manual se o sinal do celular estiver impreciso.
                 </p>
                 <button
                   type="button"
-                  disabled={isPending}
-                  onClick={() => submitGateArrival(true, gpsWarning.coords)}
-                  className="w-full cursor-pointer rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  disabled={isPending || gpsLoading}
+                  onClick={handleConfirmWithGps}
+                  className="w-full cursor-pointer rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  Confirmar Chegada Mesmo Assim
+                  {gpsLoading
+                    ? "Verificando GPS novamente..."
+                    : "Tentar GPS novamente"}
                 </button>
               </div>
             ) : null}

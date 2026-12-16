@@ -50,18 +50,32 @@ const saveBranchSchema = z.object({
   address: z.string().trim().optional(),
   phone: z.string().trim().optional(),
   latitude: z
-    .union([z.coerce.number().min(-90).max(90), z.literal(""), z.null()])
+    .union([
+      z.coerce
+        .number()
+        .min(-90, "Latitude deve estar entre -90 e 90.")
+        .max(90, "Latitude deve estar entre -90 e 90."),
+      z.literal(""),
+      z.null(),
+    ])
     .optional()
     .transform((v) => (v === "" ? null : v)),
   longitude: z
-    .union([z.coerce.number().min(-180).max(180), z.literal(""), z.null()])
+    .union([
+      z.coerce
+        .number()
+        .min(-180, "Longitude deve estar entre -180 e 180.")
+        .max(180, "Longitude deve estar entre -180 e 180."),
+      z.literal(""),
+      z.null(),
+    ])
     .optional()
     .transform((v) => (v === "" ? null : v)),
   geofenceRadiusMeters: z.coerce
     .number()
     .int()
-    .min(20, "Raio do geofencing deve ser de no mínimo 20 metros.")
-    .max(5000, "Raio do geofencing deve ser de no máximo 5000 metros.")
+    .min(50, "Raio da portaria deve ser de no mínimo 50 metros.")
+    .max(2000, "Raio da portaria deve ser de no máximo 2000 metros.")
     .optional(),
   closingTime: z
     .string()
@@ -369,6 +383,15 @@ export async function saveBranchAction(
   const data = parsed.data;
   const tenantId = ctx.tenantId;
 
+  const hasLat = data.latitude !== undefined && data.latitude !== null;
+  const hasLng = data.longitude !== undefined && data.longitude !== null;
+  if (hasLat !== hasLng) {
+    return {
+      ok: false,
+      message: "Informe tanto a Latitude quanto a Longitude (ou deixe ambos vazios).",
+    };
+  }
+
   if (!data.id) {
     await prisma.branch.create({
       data: {
@@ -468,6 +491,8 @@ export async function saveBranchAction(
   revalidatePath("/dashboard/configuracoes");
   revalidatePath("/dashboard/contratos");
   revalidatePath("/dashboard/financeiro");
+  revalidatePath("/dashboard/tv");
+  revalidatePath("/tutor");
   revalidatePath("/dashboard", "layout");
   return { ok: true, message: "Parâmetros da filial atualizados com sucesso." };
 }

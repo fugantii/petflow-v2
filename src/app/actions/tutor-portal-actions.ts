@@ -14,7 +14,11 @@ import { prisma } from "@/lib/prisma";
 export interface TutorPortalActionResult {
   ok: boolean;
   message: string;
+  withinRadius?: boolean;
+  outOfRange?: boolean;
+  branchNotConfigured?: boolean;
   distanceMeters?: number | null;
+  radiusMeters?: number | null;
 }
 
 const VALID_ESTIMATED_TIMES = new Set([
@@ -225,9 +229,9 @@ export async function sendOnTheWayNoticeAction(
 
 const gateArrivalSchema = z.object({
   dogIds: z.array(z.string().min(1)).min(1, "Selecione pelo menos um cão."),
-  viaGps: z.boolean(),
-  latitude: z.number().min(-90).max(90).optional().nullable(),
-  longitude: z.number().min(-180).max(180).optional().nullable(),
+  useGps: z.boolean(),
+  tutorLatitude: z.number().min(-90).max(90).optional().nullable(),
+  tutorLongitude: z.number().min(-180).max(180).optional().nullable(),
 });
 
 export async function confirmGateArrivalAction(
@@ -280,12 +284,21 @@ export async function confirmGateArrivalAction(
   const { startOfDay, endOfDay } = getSaoPauloDayBounds(todaySP);
 
   let calculatedDistanceMeters: number | null = null;
-  let geofenceRadiusMeters = 200;
-  if (
-    parsed.data.viaGps &&
-    parsed.data.latitude != null &&
-    parsed.data.longitude != null
-  ) {
+  let radiusMeters = 200;
+  let confirmedViaGps = false;
+
+  if (parsed.data.useGps) {
+    if (
+      parsed.data.tutorLatitude == null ||
+      parsed.data.tutorLongitude == null
+    ) {
+      return {
+        ok: false,
+        message:
+          "Não foi possível capturar suas coordenadas GPS. Tente novamente ou confirme manualmente sem GPS.",
+      };
+    }
+
     const branch = await prisma.branch.findFirst({
       where: { id: presentDogs[0].branchId, tenantId: access.tenantId },
       select: {
@@ -294,17 +307,41 @@ export async function confirmGateArrivalAction(
         geofenceRadiusMeters: true,
       },
     });
+
     if (branch?.geofenceRadiusMeters) {
-      geofenceRadiusMeters = branch.geofenceRadiusMeters;
+      radiusMeters = branch.geofenceRadiusMeters;
     }
-    if (branch?.latitude != null && branch?.longitude != null) {
-      calculatedDistanceMeters = calculateHaversineDistanceMeters(
-        parsed.data.latitude,
-        parsed.data.longitude,
+
+    if (branch?.latitude == null || branch?.longitude == null) {
+      return {
+        ok: false,
+        branchNotConfigured: true,
+        message:
+          "Esta unidade ainda não configurou as coordenadas da portaria para validação por GPS. Você pode confirmar sua chegada manualmente sem GPS.",
+      };
+    }
+
+    // LGPD: cálculo estritamente em memória; tutorLatitude e tutorLongitude nunca são gravados em banco ou logs.
+    calculatedDistanceMeters = Math.round(
+      calculateHaversineDistanceMeters(
+        parsed.data.tutorLatitude,
+        parsed.data.tutorLongitude,
         branch.latitude,
         branch.longitude
-      );
+      )
+    );
+
+    if (calculatedDistanceMeters > radiusMeters) {
+      return {
+        ok: false,
+        outOfRange: true,
+        distanceMeters: calculatedDistanceMeters,
+        radiusMeters,
+        message: `Você parece estar a aproximadamente ${calculatedDistanceMeters}m da unidade (raio configurado: ${radiusMeters}m).`,
+      };
     }
+
+    confirmedViaGps = true;
   }
 
   const groups = new Map<
@@ -341,7 +378,7 @@ export async function confirmGateArrivalAction(
           dogIds: g.dogIds,
           arrivedAtGate: true,
           arrivedAtGateAt: now,
-          viaGps: parsed.data.viaGps,
+          viaGps: confirmedViaGps,
         },
       });
     } else {
@@ -353,7 +390,7 @@ export async function confirmGateArrivalAction(
           dogIds: g.dogIds,
           arrivedAtGate: true,
           arrivedAtGateAt: now,
-          viaGps: parsed.data.viaGps,
+          viaGps: confirmedViaGps,
         },
       });
     }
@@ -366,12 +403,12 @@ export async function confirmGateArrivalAction(
   const dogNames = presentDogs.map((d) => d.dogName).join(" + ");
   return {
     ok: true,
+    withinRadius: confirmedViaGps,
     distanceMeters: calculatedDistanceMeters,
-    message:
-      calculatedDistanceMeters !== null &&
-      calculatedDistanceMeters > geofenceRadiusMeters
-        ? `Portaria avisada! Distância estimada de ${calculatedDistanceMeters} m (fora do raio de ${geofenceRadiusMeters} m), equipe preparando ${dogNames}.`
-        : `Portaria avisada! Nossa equipe já está preparando ${dogNames}.`,
+    radiusMeters: confirmedViaGps ? radiusMeters : null,
+    message: confirmedViaGps
+      ? `Portaria avisada via GPS (${calculatedDistanceMeters}m)! Nossa equipe já está preparando ${dogNames}.`
+      : `Portaria avisada manualmente! Nossa equipe já está preparando ${dogNames}.`,
   };
 }
 
