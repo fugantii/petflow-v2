@@ -73,6 +73,7 @@ export default async function CheckinPage({
       select: {
         dogId: true,
         status: true,
+        modality: true,
       },
     }),
     prisma.hotelReservation.findMany({
@@ -99,6 +100,11 @@ export default async function CheckinPage({
       .filter((a) => a.status === "PRESENT")
       .map((a) => a.dogId)
   );
+  const expectedDaycareDogIds = new Set(
+    todayAttendances
+      .filter((a) => a.status === "EXPECTED" && a.modality === "DAYCARE")
+      .map((a) => a.dogId)
+  );
 
   const reservationByDog = new Map<
     string,
@@ -115,6 +121,7 @@ export default async function CheckinPage({
     const allTutorNames = dog.tutorLinks.map((l) => l.tutor.name).join(" ");
     const reservation = reservationByDog.get(dog.id) ?? null;
     const isFixedWeekday = dog.fixedWeekdays.includes(weekday);
+    const hasExpectedDaycareAttendance = expectedDaycareDogIds.has(dog.id);
 
     return {
       id: dog.id,
@@ -131,7 +138,9 @@ export default async function CheckinPage({
       primaryTutorName: primaryTutor?.name ?? "",
       primaryTutorPhone: primaryTutor?.phone ?? "",
       allTutorNames,
-      isExpectedToday: isFixedWeekday || Boolean(reservation),
+      isExpectedToday:
+        isFixedWeekday || hasExpectedDaycareAttendance || Boolean(reservation),
+      hasExpectedDaycareAttendance,
       alreadyPresentToday: presentDogIds.has(dog.id),
       hotelReservation: reservation
         ? {

@@ -29,7 +29,7 @@ import {
   BELONGING_OPTIONS,
   DOG_SIZE_LABELS,
 } from "@/lib/constants";
-import { formatShortDateBR } from "@/lib/date";
+import { formatShortDateBR, getWeekdayFromDateString } from "@/lib/date";
 
 export interface CheckinDogOption {
   id: string;
@@ -47,6 +47,7 @@ export interface CheckinDogOption {
   primaryTutorPhone: string;
   allTutorNames: string;
   isExpectedToday: boolean;
+  hasExpectedDaycareAttendance: boolean;
   alreadyPresentToday: boolean;
   hotelReservation: {
     id: string;
@@ -279,6 +280,40 @@ function MedicationSlotCard({
   );
 }
 
+type ModalitySuggestionReason =
+  | "HOTEL_RESERVATION"
+  | "FIXED_DAYCARE"
+  | "DEFAULT_HOTEL";
+
+function resolveSuggestedModality(
+  dog: CheckinDogOption | null,
+  targetDate: string
+): { modality: AttendanceModality; reason: ModalitySuggestionReason } {
+  if (!dog) {
+    return { modality: "HOTEL", reason: "DEFAULT_HOTEL" };
+  }
+
+  // Prioridade 1: Reserva de Hotel ativa/confirmada (CONFIRMED ou CHECKED_IN) cobrindo a data
+  const hasConfirmedHotelReservation =
+    dog.hotelReservation !== null &&
+    (dog.hotelReservation.status === "CONFIRMED" ||
+      dog.hotelReservation.status === "CHECKED_IN");
+
+  if (hasConfirmedHotelReservation) {
+    return { modality: "HOTEL", reason: "HOTEL_RESERVATION" };
+  }
+
+  // Prioridade 2: Dia fixo hoje (America/Sao_Paulo) ou Attendance EXPECTED de creche
+  const weekday = getWeekdayFromDateString(targetDate);
+  const isFixedDayToday = dog.fixedWeekdays.includes(weekday);
+  if (isFixedDayToday || dog.hasExpectedDaycareAttendance) {
+    return { modality: "DAYCARE", reason: "FIXED_DAYCARE" };
+  }
+
+  // Prioridade 3: Demais casos mantém padrão HOTEL
+  return { modality: "HOTEL", reason: "DEFAULT_HOTEL" };
+}
+
 interface CheckinClientProps {
   dogs: CheckinDogOption[];
   initialDate: string;
@@ -307,8 +342,17 @@ export function CheckinClient({
   const [date, setDate] = useState(initialDate);
   const [checkInTime, setCheckInTime] = useState(initialTime);
 
-  // REGRA: Sempre inicializa diretamente em HOTEL
-  const [modality, setModality] = useState<AttendanceModality>("HOTEL");
+  const initialSuggestion = resolveSuggestedModality(
+    preselectedDog,
+    initialDate
+  );
+
+  // Prioriza Hotel se houver reserva confirmada, Creche se for dia fixo/esperado, senão Hotel
+  const [modality, setModality] = useState<AttendanceModality>(
+    initialSuggestion.modality
+  );
+  const [suggestionReason, setSuggestionReason] =
+    useState<ModalitySuggestionReason>(initialSuggestion.reason);
 
   const [emergencyName, setEmergencyName] = useState(
     preselectedDog?.primaryTutorName ?? ""
@@ -375,8 +419,9 @@ export function CheckinClient({
 
   function handleSelectDog(dog: CheckinDogOption) {
     setSelectedDogId(dog.id);
-    // REGRA: Ao selecionar qualquer cão, inicializar modalidade diretamente em HOTEL
-    setModality("HOTEL");
+    const suggestion = resolveSuggestedModality(dog, date);
+    setModality(suggestion.modality);
+    setSuggestionReason(suggestion.reason);
     setEmergencyName(dog.primaryTutorName);
     setEmergencyPhone(dog.primaryTutorPhone);
     setCheckInTime(initialTime);
@@ -801,11 +846,25 @@ export function CheckinClient({
                   </div>
                 ) : null}
 
-                {/* Modalidade (Padrão HOTEL) */}
+                {/* Modalidade */}
                 <div>
-                  <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-[#6D4C41]">
-                    Modalidade da Entrada
-                  </label>
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <label className="text-xs font-semibold uppercase tracking-wide text-[#6D4C41]">
+                      Modalidade da Entrada
+                    </label>
+                    {suggestionReason === "FIXED_DAYCARE" &&
+                    modality === "DAYCARE" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800">
+                        Dia fixo hoje — ficha direcionada automaticamente para Creche.
+                      </span>
+                    ) : null}
+                    {suggestionReason === "HOTEL_RESERVATION" &&
+                    modality === "HOTEL" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-900">
+                        Reserva de Hotel identificada para hoje — modalidade Hotel selecionada.
+                      </span>
+                    ) : null}
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     {ATTENDANCE_MODALITY_OPTIONS.map((opt) => {
                       const active = modality === opt.value;
