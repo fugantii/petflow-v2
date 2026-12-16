@@ -405,6 +405,11 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
         contextMode="dashboard"
         tenantName={ctx.tenant?.name ?? "PetFlow"}
         isSuperAdmin={ctx.isSuperAdmin}
+        canSeeDiagnostics={
+          ctx.isSuperAdmin ||
+          ctx.role === "SUPER_ADMIN" ||
+          ctx.role === "TENANT_ADMIN"
+        }
       />
     ) : null;
 

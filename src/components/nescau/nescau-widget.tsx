@@ -23,13 +23,14 @@ interface NescauWidgetProps {
   contextMode: "dashboard" | "tutor";
   tenantName?: string;
   isSuperAdmin?: boolean;
+  canSeeDiagnostics?: boolean;
 }
 
 const QUICK_START_CHIPS = [
+  "Quanto custa o hotel?",
+  "Planos e preços da creche",
   "Qual é a sua história?",
   "Curiosidade sobre lobos e cães",
-  "Como funciona a adaptação?",
-  "Horários e regras da creche",
 ] as const;
 
 interface BrowserSpeechRecognition {
@@ -58,13 +59,16 @@ export function NescauWidget({
   contextMode,
   tenantName = "PetFlow",
   isSuperAdmin = false,
+  canSeeDiagnostics = false,
 }: NescauWidgetProps) {
+  const showDiagnostics = canSeeDiagnostics || isSuperAdmin;
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [engineStatus, setEngineStatus] = useState<"gemini" | "fallback" | null>(
     null
   );
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -227,10 +231,14 @@ export function NescauWidget({
         reply?: string;
         error?: string;
         engine?: "gemini" | "fallback";
+        fallbackReason?: string;
       };
 
       if (res.ok && data.engine) {
         setEngineStatus(data.engine);
+        setFallbackReason(
+          data.engine === "fallback" ? (data.fallbackReason ?? null) : null
+        );
       }
 
       const replyContent =
@@ -310,11 +318,19 @@ export function NescauWidget({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            {isSuperAdmin && engineStatus ? (
-              <div className="border-t border-white/15 bg-[#6A3D1A] px-4 py-1 text-[10px] font-medium text-[#F3D5B5]">
-                {engineStatus === "gemini"
-                  ? "IA ativa"
-                  : "Modo local — configure GEMINI_API_KEY"}
+            {showDiagnostics && engineStatus ? (
+              <div className="border-t border-white/15 bg-[#6A3D1A] px-4 py-1.5">
+                <span
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    engineStatus === "gemini"
+                      ? "border border-emerald-300/30 bg-emerald-500/20 text-emerald-100"
+                      : "border border-amber-300/30 bg-amber-500/20 text-amber-100"
+                  }`}
+                >
+                  {engineStatus === "gemini"
+                    ? "IA ativa"
+                    : `Modo local: ${fallbackReason ?? "FALLBACK"}`}
+                </span>
               </div>
             ) : null}
           </div>
