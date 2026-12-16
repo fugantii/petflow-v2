@@ -286,7 +286,9 @@ export function PresenceClient({
             </button>
           ) : null}
 
-          {isPresent && item.attendanceId ? (
+          {item.status === "PRESENT" &&
+          item.checkInAt !== null &&
+          item.attendanceId ? (
             <button
               type="button"
               onClick={() => setCheckoutAttendanceId(item.attendanceId)}
@@ -655,13 +657,13 @@ export function PresenceClient({
                         className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-2.5 py-1.5 text-xs font-semibold text-[#6D4C41] hover:bg-[#EFE6DA] disabled:opacity-50"
                       >
                         <UserX className="h-3.5 w-3.5" />
-                        Falta
+                        Registrar Falta
                       </button>
                       <Link
                         href={`/dashboard/checkin?dogId=${item.dogId}&date=${selectedDate}`}
                         className="inline-flex items-center gap-1 rounded-xl bg-[#7C4A21] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
                       >
-                        Check-in
+                        Fazer Check-in
                       </Link>
                     </div>
                   </div>

@@ -320,7 +320,11 @@ export default async function PresencePage({
   const activeDogMap = new Map(activeDogs.map((d) => [d.id, d]));
   const presentAttendanceByDogId = new Map<string, string>();
   for (const item of dailyItems) {
-    if (item.status === "PRESENT" && item.attendanceId) {
+    if (
+      item.status === "PRESENT" &&
+      item.checkInAt !== null &&
+      item.attendanceId
+    ) {
       presentAttendanceByDogId.set(item.dogId, item.attendanceId);
     }
   }

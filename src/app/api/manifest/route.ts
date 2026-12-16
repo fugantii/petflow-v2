@@ -1,12 +1,16 @@
-import type { MetadataRoute } from "next";
+import { NextResponse } from "next/server";
 
-export default function manifest(): MetadataRoute.Manifest {
+export const dynamic = "force-dynamic";
+
+export function buildDefaultManifest() {
   return {
+    id: "/login",
     name: "PetFlow",
     short_name: "PetFlow",
     description:
       "Plataforma PetFlow para gestão de creches, hotéis, banho & tosa e Portal do Tutor.",
     start_url: "/login",
+    scope: "/",
     display: "standalone",
     background_color: "#FAF6F0",
     theme_color: "#7C4A21",
@@ -25,4 +29,13 @@ export default function manifest(): MetadataRoute.Manifest {
       },
     ],
   };
+}
+
+export async function GET() {
+  return NextResponse.json(buildDefaultManifest(), {
+    headers: {
+      "Content-Type": "application/manifest+json; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+    },
+  });
 }

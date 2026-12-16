@@ -8,6 +8,7 @@ const PUBLIC_EXACT_ROUTES = new Set([
   "/privacidade",
   "/termos",
   "/manifest.webmanifest",
+  "/api/manifest",
   "/api/health",
 ]);
 
@@ -16,6 +17,7 @@ const PUBLIC_PREFIX_ROUTES = [
   "/redefinir-senha/",
   "/apresentacao/",
   "/api/auth/",
+  "/api/manifest/",
   "/audio/",
   "/images/",
 ];

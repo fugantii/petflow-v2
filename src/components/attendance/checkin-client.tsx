@@ -570,6 +570,7 @@ export function CheckinClient({
       setMedication1(createEmptyMedicationDraft());
       setMedication2(createEmptyMedicationDraft());
       clearAttachment();
+      router.push("/dashboard/presenca");
       router.refresh();
     });
   }

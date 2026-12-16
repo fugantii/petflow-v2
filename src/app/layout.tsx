@@ -16,6 +16,7 @@ export const metadata: Metadata = {
   title: "PetFlow — Gestão de Creche, Hotel & Banho",
   description:
     "Plataforma multi-tenant PetFlow para creches, hotéis e centros de bem-estar canino.",
+  manifest: "/api/manifest",
 };
 
 export default function RootLayout({

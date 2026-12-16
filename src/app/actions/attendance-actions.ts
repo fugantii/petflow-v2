@@ -698,10 +698,18 @@ export async function performCheckoutAction(
     return { ok: false, message: "Registro de presença não encontrado." };
   }
 
-  if (attendance.status !== "PRESENT") {
+  if (attendance.status !== "PRESENT" || !attendance.checkInAt) {
     return {
       ok: false,
-      message: "Este cão não está com check-in em andamento.",
+      message:
+        "Não é possível realizar check-out de um cão que ainda não fez check-in.",
+    };
+  }
+
+  if (attendance.checkOutAt) {
+    return {
+      ok: false,
+      message: "Este cão já realizou check-out.",
     };
   }
 

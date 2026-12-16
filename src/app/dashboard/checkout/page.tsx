@@ -32,6 +32,8 @@ export default async function CheckoutPage() {
         tenantId: ctx.tenantId,
         branchId: ctx.branchId,
         status: "PRESENT",
+        checkInAt: { not: null },
+        checkOutAt: null,
       },
       include: {
         dog: {
