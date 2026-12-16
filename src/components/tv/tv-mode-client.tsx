@@ -393,14 +393,14 @@ export function TvModeClient({ initialData }: TvModeClientProps) {
                             <Clock className="h-3.5 w-3.5" />
                             {formatTimeSP(notice.arrivedAtGateAt)}
                           </span>
-                          {notice.viaGps ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Confirmado via GPS
+                          {notice.arrivedSource === "STAFF_RECEPTION" ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+                              Informado pela Recepção
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
-                              Confirmado Manualmente
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Confirmado pelo App
                             </span>
                           )}
                         </div>

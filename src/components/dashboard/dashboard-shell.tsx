@@ -384,7 +384,10 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
   const mobileNav = <DashboardNav items={navItems} variant="mobile" />;
 
   const alertMonitor =
-    ctx.tenantId && ctx.branchId && ctx.role !== "TUTOR" && (canCare || canOpsAdmin) ? (
+    ctx.tenantId &&
+    ctx.branchId &&
+    ctx.role !== "TUTOR" &&
+    (canCare || canOpsAdmin || canBaths) ? (
       <MedicationAndMealAlertMonitor branchId={ctx.branchId} />
     ) : null;
 

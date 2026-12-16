@@ -62,6 +62,7 @@ export interface PresencePickupNoticeItem {
   arrivedAtGate: boolean;
   arrivedAtGateAt: string | null;
   viaGps: boolean;
+  arrivedSource: string | null;
   createdAt: string;
   dogs: {
     id: string;
@@ -78,6 +79,7 @@ interface PresenceClientProps {
   dailyItems: PresenceItem[];
   periodSummaries: PeriodDaySummary[];
   activePickupNotices: PresencePickupNoticeItem[];
+  canManageOpsAdmin: boolean;
 }
 
 type DailyFilter = "ALL" | "HOTEL" | "DAYCARE";
@@ -90,9 +92,11 @@ export function PresenceClient({
   dailyItems,
   periodSummaries,
   activePickupNotices,
+  canManageOpsAdmin,
 }: PresenceClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [arrivingDogId, setArrivingDogId] = useState<string | null>(null);
   const [filter, setFilter] = useState<DailyFilter>("ALL");
   const [sheetAttendanceId, setSheetAttendanceId] = useState<string | null>(
     null
@@ -170,14 +174,54 @@ export function PresenceClient({
       if (res.ok) {
         setFeedback(res.message);
         router.refresh();
+        window.dispatchEvent(new CustomEvent("petflow-alerts-refresh"));
       }
     });
   }
+
+  async function handleStaffArrived(item: PresenceItem) {
+    setArrivingDogId(item.dogId);
+    try {
+      const res = await fetch("/api/pickup-notices/staff-arrived", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dogId: item.dogId,
+          attendanceId: item.attendanceId ?? undefined,
+        }),
+      });
+      const body = (await res.json()) as { ok?: boolean; error?: string; dogName?: string };
+      if (!res.ok || !body.ok) {
+        setFeedback(body.error ?? "Não foi possível registrar a chegada do tutor.");
+        return;
+      }
+      setFeedback(`Chegada na portaria registrada para ${body.dogName ?? item.dogName}!`);
+      router.refresh();
+      window.dispatchEvent(new CustomEvent("petflow-alerts-refresh"));
+    } catch {
+      setFeedback("Erro de conexão ao registrar chegada na portaria.");
+    } finally {
+      setArrivingDogId(null);
+    }
+  }
+
+  const pickupNoticeByDogId = useMemo(() => {
+    const map = new Map<string, PresencePickupNoticeItem>();
+    for (const notice of activePickupNotices) {
+      for (const dog of notice.dogs) {
+        if (!map.has(dog.id)) {
+          map.set(dog.id, notice);
+        }
+      }
+    }
+    return map;
+  }, [activePickupNotices]);
 
   function renderAttendanceCard(item: PresenceItem) {
     const isHotel = item.modality === "HOTEL";
     const isPresent = item.status === "PRESENT";
     const isCheckedOut = item.status === "CHECKED_OUT";
+    const activeNotice = isPresent ? pickupNoticeByDogId.get(item.dogId) : undefined;
 
     const cardClasses = isPresent
       ? isHotel
@@ -257,6 +301,21 @@ export function PresenceClient({
 
         {/* Direita: Status + Ações */}
         <div className="flex flex-wrap items-center gap-2">
+          {isPresent && activeNotice ? (
+            activeNotice.arrivedAtGate ? (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-900">
+                <MapPinCheck className="h-3.5 w-3.5 text-emerald-700" />
+                Na portaria • {formatTimeSP(activeNotice.arrivedAtGateAt)} (
+                {activeNotice.arrivedSource === "STAFF_RECEPTION" ? "Recepção" : "App"})
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-950">
+                <Car className="h-3.5 w-3.5 text-amber-800" />
+                A caminho • {activeNotice.estimatedTime || "Em breve"}
+              </span>
+            )
+          ) : null}
+
           {isPresent ? (
             <span
               className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ${
@@ -289,14 +348,27 @@ export function PresenceClient({
           {item.status === "PRESENT" &&
           item.checkInAt !== null &&
           item.attendanceId ? (
-            <button
-              type="button"
-              onClick={() => setCheckoutAttendanceId(item.attendanceId)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#653B19]"
-            >
-              <ClipboardCheck className="h-3.5 w-3.5" />
-              Check-out
-            </button>
+            <>
+              {canManageOpsAdmin && !activeNotice?.arrivedAtGate ? (
+                <button
+                  type="button"
+                  disabled={arrivingDogId === item.dogId || isPending}
+                  onClick={() => void handleStaffArrived(item)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-600/40 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  <MapPinCheck className="h-3.5 w-3.5 text-emerald-700" />
+                  {arrivingDogId === item.dogId ? "Registrando..." : "Tutor chegou"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setCheckoutAttendanceId(item.attendanceId)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#653B19]"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5" />
+                Check-out
+              </button>
+            </>
           ) : null}
         </div>
       </div>
@@ -416,13 +488,13 @@ export function PresenceClient({
                         </span>
                       ) : null}
                       {notice.arrivedAtGate ? (
-                        notice.viaGps ? (
-                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
-                            Confirmado via GPS
+                        notice.arrivedSource === "STAFF_RECEPTION" ? (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                            Informado pela Recepção
                           </span>
                         ) : (
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                            Confirmado Manualmente
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                            Confirmado pelo App
                           </span>
                         )
                       ) : null}

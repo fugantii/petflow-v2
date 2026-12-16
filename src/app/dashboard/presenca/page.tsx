@@ -6,6 +6,7 @@ import {
   type PresencePickupNoticeItem,
 } from "@/components/attendance/presence-client";
 import { requireAuthContext } from "@/lib/auth-context";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import {
   getMonthDateRange,
   getSaoPauloDayBounds,
@@ -159,6 +160,7 @@ export default async function PresencePage({
         arrivedAtGate: true,
         arrivedAtGateAt: true,
         viaGps: true,
+        arrivedSource: true,
         createdAt: true,
         dogIds: true,
         tutor: { select: { name: true, phone: true } },
@@ -352,6 +354,7 @@ export default async function PresencePage({
         ? n.arrivedAtGateAt.toISOString()
         : null,
       viaGps: n.viaGps,
+      arrivedSource: n.arrivedSource ?? null,
       createdAt: n.createdAt.toISOString(),
       dogs: n.dogIds
         .map((id) => activeDogMap.get(id))
@@ -373,6 +376,7 @@ export default async function PresencePage({
       dailyItems={dailyItems}
       periodSummaries={periodSummaries}
       activePickupNotices={activePickupNotices}
+      canManageOpsAdmin={canManageOperationsAdmin(ctx)}
     />
   );
 }

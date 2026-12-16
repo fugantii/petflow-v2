@@ -24,6 +24,7 @@ export interface TvPickupNoticeItem {
   arrivedAtGate: boolean;
   arrivedAtGateAt: string | null;
   viaGps: boolean;
+  arrivedSource: string | null;
   createdAt: string;
 }
 
@@ -226,6 +227,7 @@ export async function getTvStatusData(
       ? n.arrivedAtGateAt.toISOString()
       : null,
     viaGps: n.viaGps,
+    arrivedSource: n.arrivedSource ?? null,
     createdAt: n.createdAt.toISOString(),
   }));
 

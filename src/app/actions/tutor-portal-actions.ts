@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireAuthContext } from "@/lib/auth-context";
 import {
   buildSaoPauloDateTime,
+  formatTimeSP,
   getSaoPauloDayBounds,
   getSaoPauloTodayDateString,
 } from "@/lib/date";
@@ -229,7 +230,7 @@ export async function sendOnTheWayNoticeAction(
 
 const gateArrivalSchema = z.object({
   dogIds: z.array(z.string().min(1)).min(1, "Selecione pelo menos um cão."),
-  useGps: z.boolean(),
+  useGps: z.boolean().optional().default(false),
   tutorLatitude: z.number().min(-90).max(90).optional().nullable(),
   tutorLongitude: z.number().min(-180).max(180).optional().nullable(),
 });
@@ -379,6 +380,7 @@ export async function confirmGateArrivalAction(
           arrivedAtGate: true,
           arrivedAtGateAt: now,
           viaGps: confirmedViaGps,
+          arrivedSource: "TUTOR_APP",
         },
       });
     } else {
@@ -391,6 +393,7 @@ export async function confirmGateArrivalAction(
           arrivedAtGate: true,
           arrivedAtGateAt: now,
           viaGps: confirmedViaGps,
+          arrivedSource: "TUTOR_APP",
         },
       });
     }
@@ -406,9 +409,7 @@ export async function confirmGateArrivalAction(
     withinRadius: confirmedViaGps,
     distanceMeters: calculatedDistanceMeters,
     radiusMeters: confirmedViaGps ? radiusMeters : null,
-    message: confirmedViaGps
-      ? `Portaria avisada via GPS (${calculatedDistanceMeters}m)! Nossa equipe já está preparando ${dogNames}.`
-      : `Portaria avisada manualmente! Nossa equipe já está preparando ${dogNames}.`,
+    message: `Chegada confirmada na portaria às ${formatTimeSP(now)}! Nossa equipe já está preparando ${dogNames}.`,
   };
 }
 

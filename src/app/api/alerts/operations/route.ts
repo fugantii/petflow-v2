@@ -7,10 +7,12 @@ import {
   type MealSlotKey,
 } from "@/lib/constants";
 import { buildSaoPauloDateTime, getSaoPauloTodayDateString } from "@/lib/date";
+import { getSaoPauloDayBounds } from "@/lib/date";
 import {
   getEffectiveMealStatusForToday,
   getPresentAttendancesForToday,
 } from "@/lib/diary-helpers";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +33,7 @@ export async function GET() {
 
   const now = new Date();
   const todaySP = getSaoPauloTodayDateString(now);
+  const { startOfDay, endOfDay } = getSaoPauloDayBounds(todaySP);
   const isAdminOrManager = isManagementRole(
     ctx.role,
     ctx.jobRoles,
@@ -38,6 +41,7 @@ export async function GET() {
   );
   const isMonitorOrStaff =
     ctx.jobRoles.includes("MONITOR") || ctx.role === "STAFF";
+  const canManageOpsAdmin = canManageOperationsAdmin(ctx);
 
   const unreadTutorWhere = {
     tenantId: ctx.tenantId,
@@ -52,6 +56,7 @@ export async function GET() {
     branch,
     dueDoseRows,
     presentAttendances,
+    rawPickupNotices,
     unreadTutorMessagesCount,
     latestUnreadTutorRow,
   ] = await Promise.all([
@@ -89,6 +94,28 @@ export async function GET() {
       orderBy: [{ scheduledDateTime: "asc" }],
     }),
     getPresentAttendancesForToday(ctx.tenantId, ctx.branchId, todaySP),
+    prisma.pickupNotice.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        branchId: ctx.branchId,
+        dismissedAt: null,
+        createdAt: { gte: startOfDay, lte: endOfDay },
+      },
+      select: {
+        id: true,
+        dogIds: true,
+        estimatedTime: true,
+        arrivedAtGate: true,
+        arrivedAtGateAt: true,
+        arrivedSource: true,
+        tutor: { select: { name: true } },
+      },
+      orderBy: [
+        { arrivedAtGate: "desc" },
+        { arrivedAtGateAt: "desc" },
+        { createdAt: "desc" },
+      ],
+    }),
     isAdminOrManager
       ? prisma.message.count({ where: unreadTutorWhere })
       : Promise.resolve(0),
@@ -201,6 +228,33 @@ export async function GET() {
         }
       : null;
 
+  const presentDogNameById = new Map<string, string>();
+  for (const att of presentAttendances) {
+    if (!presentDogNameById.has(att.dogId)) {
+      presentDogNameById.set(att.dogId, att.dog.name);
+    }
+  }
+
+  const activePickupNotices = rawPickupNotices
+    .map((n) => {
+      const dogNames = n.dogIds
+        .map((id) => presentDogNameById.get(id))
+        .filter((name): name is string => Boolean(name));
+      if (dogNames.length === 0) return null;
+      return {
+        id: n.id,
+        dogNames,
+        tutorName: n.tutor.name,
+        estimatedTime: n.estimatedTime,
+        arrivedAtGate: n.arrivedAtGate,
+        arrivedAtGateAt: n.arrivedAtGateAt
+          ? n.arrivedAtGateAt.toISOString()
+          : null,
+        arrivedSource: n.arrivedSource ?? null,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
   return NextResponse.json({
     branchId: branch.id,
     branchName: branch.name,
@@ -208,6 +262,7 @@ export async function GET() {
     roles: {
       isMonitorOrStaff,
       isAdminOrManager,
+      canManageOpsAdmin,
     },
     config: {
       medicationAdminAlertMinutes: medEscalationMinutes,
@@ -217,6 +272,7 @@ export async function GET() {
     escalatedMedications: dueMedications.filter((m) => m.isAdminEscalated),
     dueMeals,
     escalatedMeals: dueMeals.filter((m) => m.isAdminEscalated),
+    activePickupNotices,
     unreadTutorMessagesCount,
     latestUnreadTutorMessage,
   });

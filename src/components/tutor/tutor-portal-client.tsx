@@ -14,8 +14,6 @@ import {
   Dog as DogIcon,
   FileCheck2,
   FileSignature,
-  Lock,
-  MapPin,
   MapPinCheck,
   Printer,
   ShieldAlert,
@@ -308,15 +306,6 @@ export function TutorPortalClient({
   const [acceptingLgpd, setAcceptingLgpd] = useState(false);
   const [lgpdAcceptError, setLgpdAcceptError] = useState<string | null>(null);
 
-  // Modal LGPD de Portaria GPS
-  const [isLgpdModalOpen, setIsLgpdModalOpen] = useState(false);
-  const [gpsLoading, setGpsLoading] = useState(false);
-  const [gpsWarning, setGpsWarning] = useState<{
-    distanceMeters: number;
-    radiusMeters: number;
-  } | null>(null);
-  const [gpsError, setGpsError] = useState<string | null>(null);
-
   // Formulário Pedir Banho
   const [bathDogId, setBathDogId] = useState(dogs[0]?.id ?? "");
   const [bathDate, setBathDate] = useState(todaySP);
@@ -437,7 +426,7 @@ export function TutorPortalClient({
     });
   }
 
-  function openGateModal() {
+  function handleConfirmGateArrival() {
     if (selectedPickupDogIds.length === 0) {
       setFeedback({
         type: "error",
@@ -445,9 +434,17 @@ export function TutorPortalClient({
       });
       return;
     }
-    setGpsWarning(null);
-    setGpsError(null);
-    setIsLgpdModalOpen(true);
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await confirmGateArrivalAction({
+        dogIds: selectedPickupDogIds,
+        useGps: false,
+        tutorLatitude: null,
+        tutorLongitude: null,
+      });
+      setFeedback({ type: res.ok ? "success" : "error", text: res.message });
+      if (res.ok) router.refresh();
+    });
   }
 
   async function handleAcceptLgpd() {
@@ -473,75 +470,6 @@ export function TutorPortalClient({
     } finally {
       setAcceptingLgpd(false);
     }
-  }
-
-  function submitGateArrival(
-    useGps: boolean,
-    coords?: { latitude: number; longitude: number } | null
-  ) {
-    setFeedback(null);
-    startTransition(async () => {
-      const res = await confirmGateArrivalAction({
-        dogIds: selectedPickupDogIds,
-        useGps,
-        tutorLatitude: coords?.latitude ?? null,
-        tutorLongitude: coords?.longitude ?? null,
-      });
-
-      if (res.outOfRange && res.distanceMeters != null && res.radiusMeters != null) {
-        setGpsWarning({
-          distanceMeters: res.distanceMeters,
-          radiusMeters: res.radiusMeters,
-        });
-        setGpsError(null);
-        return;
-      }
-
-      if (res.branchNotConfigured) {
-        setGpsWarning(null);
-        setGpsError(res.message);
-        return;
-      }
-
-      setIsLgpdModalOpen(false);
-      setGpsWarning(null);
-      setGpsError(null);
-      setFeedback({ type: res.ok ? "success" : "error", text: res.message });
-      if (res.ok) router.refresh();
-    });
-  }
-
-  function handleConfirmWithGps() {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsError(
-        "Seu navegador não suporta GPS. Use o botão 'Confirmar Manualmente sem GPS'."
-      );
-      return;
-    }
-
-    setGpsLoading(true);
-    setGpsError(null);
-    setGpsWarning(null);
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setGpsLoading(false);
-        const coords = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-        };
-        submitGateArrival(true, coords);
-      },
-      (err) => {
-        setGpsLoading(false);
-        setGpsError(
-          err.code === 1
-            ? "Permissão de localização recusada. Você pode confirmar manualmente sem GPS logo abaixo."
-            : "Não foi possível obter sua localização agora. Você pode confirmar manualmente sem GPS."
-        );
-      },
-      { enableHighAccuracy: true, timeout: 12000 }
-    );
   }
 
   function handleRequestBath(e: React.FormEvent) {
@@ -685,16 +613,11 @@ export function TutorPortalClient({
                       >
                         <MapPinCheck className="h-5 w-5 shrink-0 text-emerald-700" />
                         <span>
-                          Portaria avisada às{" "}
-                          <strong>{formatTimeSP(notice.arrivedAtGateAt)}</strong>!
+                          Chegada confirmada na portaria às{" "}
+                          <strong>{formatTimeSP(notice.arrivedAtGateAt)}</strong>.
                           Nossa equipe já está preparando{" "}
                           <strong>{names}</strong>.
                         </span>
-                        {notice.viaGps ? (
-                          <span className="rounded-full bg-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-950">
-                            Confirmado via GPS
-                          </span>
-                        ) : null}
                       </div>
                     );
                   }
@@ -772,11 +695,17 @@ export function TutorPortalClient({
               <button
                 type="button"
                 disabled={isPending || selectedPickupDogIds.length === 0}
-                onClick={openGateModal}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 sm:text-sm"
+                onClick={handleConfirmGateArrival}
+                className={
+                  activePickupNotices.some((n) => !n.arrivedAtGate)
+                    ? "inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 sm:text-sm"
+                    : "inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-600/40 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 sm:text-sm"
+                }
               >
                 <MapPinCheck className="h-4 w-4" />
-                Cheguei na Portaria
+                {activePickupNotices.some((n) => !n.arrivedAtGate)
+                  ? "Cheguei na Portaria"
+                  : "Já estou na portaria"}
               </button>
             </div>
           </div>
@@ -1579,99 +1508,6 @@ export function TutorPortalClient({
         directMessages={directMessages}
         unreadMessagesCount={unreadMessagesCount}
       />
-
-      {/* ==================================================================== */}
-      {/* MODAL TRANSPARENTE DE PRIVACIDADE (LGPD) — CHEGUEI NA PORTARIA       */}
-      {/* ==================================================================== */}
-      {isLgpdModalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6D9C8] bg-white p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-                  <Lock className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-emerald-800">
-                    Portaria Expressa • Privacidade LGPD
-                  </p>
-                  <h3 className="text-lg font-bold text-[#3E2723]">
-                    Confirmar Chegada na Portaria
-                  </h3>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsLgpdModalOpen(false)}
-                className="cursor-pointer rounded-lg p-1.5 text-[#6D4C41] hover:bg-[#FAF6F0]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 rounded-xl border border-[#E6D9C8] bg-[#FAF6F0] p-4 text-xs leading-relaxed text-[#3E2723]">
-              Sua privacidade vem primeiro: a PetFlow <strong>não</strong>{" "}
-              rastreia seu trajeto nem armazena sua localização em segundo plano.
-              Usamos o GPS apenas neste momento para confirmar sua chegada na
-              portaria e agilizar a entrega do seu cão.
-            </div>
-
-            {gpsWarning ? (
-              <div className="mt-3 space-y-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
-                <p className="leading-relaxed">
-                  Você parece estar a aproximadamente{" "}
-                  <strong>{gpsWarning.distanceMeters}m</strong> da unidade (raio
-                  configurado: <strong>{gpsWarning.radiusMeters}m</strong>).
-                  Aproxime-se da portaria para confirmar via GPS ou use a
-                  confirmação manual se o sinal do celular estiver impreciso.
-                </p>
-                <button
-                  type="button"
-                  disabled={isPending || gpsLoading}
-                  onClick={handleConfirmWithGps}
-                  className="w-full cursor-pointer rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  {gpsLoading
-                    ? "Verificando GPS novamente..."
-                    : "Tentar GPS novamente"}
-                </button>
-              </div>
-            ) : null}
-
-            {gpsError ? (
-              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-950">
-                {gpsError}
-              </div>
-            ) : null}
-
-            <div className="mt-5 space-y-2.5">
-              {!gpsWarning ? (
-                <button
-                  type="button"
-                  disabled={isPending || gpsLoading}
-                  onClick={handleConfirmWithGps}
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  <MapPin className="h-4 w-4" />
-                  {gpsLoading
-                    ? "Confirmando localização..."
-                    : "Confirmar Chegada com GPS"}
-                </button>
-              ) : null}
-
-              <button
-                type="button"
-                disabled={isPending || gpsLoading}
-                onClick={() => submitGateArrival(false, null)}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#DFD2C0] bg-white px-4 py-2.5 text-xs font-semibold text-[#3E2723] transition hover:bg-[#FAF6F0] disabled:opacity-50"
-              >
-                <MapPinCheck className="h-4 w-4 text-[#7C4A21]" />
-                Confirmar Manualmente sem GPS
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
       </div>
 
       {/* ==================================================================== */}
@@ -1715,10 +1551,9 @@ export function TutorPortalClient({
                   seus cães são isolados exclusivamente para esta creche.
                 </li>
                 <li>
-                  <strong>Portaria GPS sem Rastreamento:</strong> a localização
-                  só é consultada pontualmente se você clicar em{" "}
-                  <em>&quot;Cheguei na Portaria&quot;</em>, com opção manual sem
-                  GPS.
+                  <strong>Portaria Expressa sem Rastreamento:</strong> o aviso de
+                  chegada na portaria é confirmado em 1 toque diretamente por
+                  você, sem rastreamento contínuo de localização.
                 </li>
                 <li>
                   <strong>Segurança Jurídica:</strong> assinaturas de contratos

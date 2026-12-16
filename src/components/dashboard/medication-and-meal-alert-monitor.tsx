@@ -6,6 +6,9 @@ import {
   AlertOctagon,
   ArrowRight,
   BellRing,
+  Car,
+  ChevronDown,
+  MapPinCheck,
   MessageSquare,
   Pill,
   Utensils,
@@ -13,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { MealSlotKey } from "@/lib/constants";
+import { formatTimeSP } from "@/lib/date";
 
 interface DueMedicationAlert {
   id: string;
@@ -50,6 +54,16 @@ interface UnreadTutorMessageSummary {
   createdAt: string;
 }
 
+interface ActivePickupNoticeAlert {
+  id: string;
+  dogNames: string[];
+  tutorName: string;
+  estimatedTime: string | null;
+  arrivedAtGate: boolean;
+  arrivedAtGateAt: string | null;
+  arrivedSource: string | null;
+}
+
 interface OperationsAlertsPayload {
   branchId: string;
   branchName: string;
@@ -57,6 +71,7 @@ interface OperationsAlertsPayload {
   roles: {
     isMonitorOrStaff: boolean;
     isAdminOrManager: boolean;
+    canManageOpsAdmin?: boolean;
   };
   config: {
     medicationAdminAlertMinutes: number;
@@ -66,6 +81,7 @@ interface OperationsAlertsPayload {
   escalatedMedications: DueMedicationAlert[];
   dueMeals: DueMealAlert[];
   escalatedMeals: DueMealAlert[];
+  activePickupNotices?: ActivePickupNoticeAlert[];
   unreadTutorMessagesCount?: number;
   latestUnreadTutorMessage?: UnreadTutorMessageSummary | null;
 }
@@ -75,11 +91,12 @@ const MIN_REFETCH_GAP_MS = 15_000;
 let lastAlertFetchAt = 0;
 let lastAlertBranchId: string | null = null;
 const SILENCED_STORAGE_KEY = "petflow_silenced_operational_alerts_v1";
+const PICKUP_ARRIVED_SEEN_KEY = "petflow_pickup_arrived_seen_v1";
 
-function loadSilencedSet(): Set<string> {
+function loadSessionKeySet(storageKey: string): Set<string> {
   if (typeof window === "undefined") return new Set();
   try {
-    const raw = window.sessionStorage.getItem(SILENCED_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(storageKey);
     if (!raw) return new Set();
     const arr = JSON.parse(raw);
     return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
@@ -88,16 +105,21 @@ function loadSilencedSet(): Set<string> {
   }
 }
 
-function persistSilencedSet(set: Set<string>) {
+function persistSessionKeySet(storageKey: string, set: Set<string>) {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.setItem(
-      SILENCED_STORAGE_KEY,
-      JSON.stringify(Array.from(set))
-    );
+    window.sessionStorage.setItem(storageKey, JSON.stringify(Array.from(set)));
   } catch {
     // Ignora quota errors
   }
+}
+
+function loadSilencedSet(): Set<string> {
+  return loadSessionKeySet(SILENCED_STORAGE_KEY);
+}
+
+function persistSilencedSet(set: Set<string>) {
+  persistSessionKeySet(SILENCED_STORAGE_KEY, set);
 }
 
 function playSoftNotificationTone() {
@@ -153,6 +175,9 @@ export function MedicationAndMealAlertMonitor({
     loadSilencedSet()
   );
   const [countdown, setCountdown] = useState<number>(5);
+  const [isPickupPopoverOpen, setIsPickupPopoverOpen] = useState(false);
+  const [arrivedToast, setArrivedToast] =
+    useState<ActivePickupNoticeAlert | null>(null);
   const lastSoundKeyRef = useRef<string | null>(null);
   const lastMessageSoundIdRef = useRef<string | null>(null);
 
@@ -369,6 +394,195 @@ export function MedicationAndMealAlertMonitor({
     return () => window.clearInterval(intervalId);
   }, [activeAlert, router, silenceKeys]);
 
+  // Dispara toast discreto (8s) + som suave quando um aviso chega na portaria pela primeira vez na sessão
+  useEffect(() => {
+    if (pathname.startsWith("/dashboard/tv")) return;
+    const notices = data?.activePickupNotices ?? [];
+    if (notices.length === 0) return;
+
+    const seenSet = loadSessionKeySet(PICKUP_ARRIVED_SEEN_KEY);
+    const newlyArrived = notices.find(
+      (n) => n.arrivedAtGate && !seenSet.has(`${n.id}:arrived`)
+    );
+    if (!newlyArrived) return;
+
+    for (const n of notices) {
+      if (n.arrivedAtGate) {
+        seenSet.add(`${n.id}:arrived`);
+      }
+    }
+    persistSessionKeySet(PICKUP_ARRIVED_SEEN_KEY, seenSet);
+    setArrivedToast(newlyArrived);
+    playSoftNotificationTone();
+  }, [data?.activePickupNotices, pathname]);
+
+  useEffect(() => {
+    if (!arrivedToast) return;
+    const timer = window.setTimeout(() => {
+      setArrivedToast(null);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [arrivedToast]);
+
+  const activePickupNotices = useMemo(
+    () => (pathname.startsWith("/dashboard/tv") ? [] : (data?.activePickupNotices ?? [])),
+    [data?.activePickupNotices, pathname]
+  );
+
+  const arrivedPickupNotices = useMemo(
+    () => activePickupNotices.filter((n) => n.arrivedAtGate),
+    [activePickupNotices]
+  );
+
+  const pickupPillElement =
+    activePickupNotices.length > 0 && !pathname.startsWith("/dashboard/tv") ? (
+      <div className="fixed bottom-4 left-4 z-40 lg:left-72 print:hidden">
+        {isPickupPopoverOpen ? (
+          <div className="mb-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-3.5 shadow-xl">
+            <div className="mb-2 flex items-center justify-between gap-2 border-b border-[#EFE6DA] pb-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-[#7C4A21]">
+                Portaria & Retiradas ({activePickupNotices.length})
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsPickupPopoverOpen(false)}
+                aria-label="Fechar lista de retiradas"
+                className="cursor-pointer rounded-lg p-1 text-[#6D4C41] hover:bg-[#FAF6F0]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="max-h-60 space-y-2 overflow-y-auto">
+              {activePickupNotices.map((notice) => {
+                const targetHref = data?.roles.canManageOpsAdmin
+                  ? "/dashboard/checkout"
+                  : "/dashboard/presenca";
+                return (
+                  <div
+                    key={notice.id}
+                    className={`rounded-xl border p-2.5 text-xs ${
+                      notice.arrivedAtGate
+                        ? "border-emerald-200 bg-emerald-50/70"
+                        : "border-amber-200 bg-[#FAF6F0]"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate font-bold text-[#3E2723]">
+                          {notice.dogNames.join(" + ")}
+                        </p>
+                        <p className="truncate text-[11px] text-[#6D4C41]">
+                          Tutor: {notice.tutorName}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          notice.arrivedAtGate
+                            ? "bg-emerald-100 text-emerald-900"
+                            : "bg-amber-100 text-amber-900"
+                        }`}
+                      >
+                        {notice.arrivedAtGate
+                          ? `Na portaria${notice.arrivedAtGateAt ? ` • ${formatTimeSP(notice.arrivedAtGateAt)}` : ""}`
+                          : `A caminho • ${notice.estimatedTime || "Em breve"}`}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-[#6D4C41]">
+                        {notice.arrivedAtGate
+                          ? notice.arrivedSource === "STAFF_RECEPTION"
+                            ? "Origem: Recepção"
+                            : "Origem: App do Tutor"
+                          : "Aguardando chegada"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPickupPopoverOpen(false);
+                          router.push(targetHref);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 font-semibold text-[#7C4A21] hover:underline"
+                      >
+                        {data?.roles.canManageOpsAdmin ? "Check-out" : "Presença"}
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={() => setIsPickupPopoverOpen((prev) => !prev)}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold shadow-md transition ${
+            arrivedPickupNotices.length > 0
+              ? "border-emerald-300 bg-emerald-50/95 text-emerald-950 hover:bg-emerald-100"
+              : "border-amber-300 bg-[#FAF6F0]/95 text-[#3E2723] hover:bg-[#EFE6DA]"
+          }`}
+        >
+          {arrivedPickupNotices.length > 0 ? (
+            <MapPinCheck className="h-3.5 w-3.5 text-emerald-700" />
+          ) : (
+            <Car className="h-3.5 w-3.5 text-amber-800" />
+          )}
+          <span className="max-w-[220px] truncate">
+            {arrivedPickupNotices.length > 0
+              ? arrivedPickupNotices.length === 1
+                ? `Portaria: ${arrivedPickupNotices[0].dogNames.join(" + ")} chegou`
+                : `Portaria: ${arrivedPickupNotices.length} tutores aguardando`
+              : activePickupNotices.length === 1
+                ? `Retirada (${activePickupNotices[0].estimatedTime || "a caminho"}): ${activePickupNotices[0].dogNames.join(" + ")}`
+                : `${activePickupNotices.length} tutores a caminho`}
+          </span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 transition-transform ${
+              isPickupPopoverOpen ? "rotate-180" : ""
+            }`}
+          />
+        </button>
+      </div>
+    ) : null;
+
+  const arrivedToastElement =
+    arrivedToast && !pathname.startsWith("/dashboard/tv") ? (
+      <div className="fixed bottom-16 left-4 z-40 w-[calc(100vw-2rem)] max-w-xs rounded-2xl border border-emerald-300 bg-[#FFFFFF] p-3.5 shadow-xl lg:left-72 print:hidden">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              <MapPinCheck className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-emerald-900">
+                Tutor na portaria
+              </p>
+              <p className="truncate text-xs font-semibold text-[#3E2723]">
+                {arrivedToast.dogNames.join(" + ")} • {arrivedToast.tutorName}
+              </p>
+              <p className="text-[11px] text-[#6D4C41]">
+                {arrivedToast.arrivedSource === "STAFF_RECEPTION"
+                  ? "Informado pela Recepção"
+                  : "Confirmado pelo App"}
+                {arrivedToast.arrivedAtGateAt
+                  ? ` às ${formatTimeSP(arrivedToast.arrivedAtGateAt)}`
+                  : ""}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setArrivedToast(null)}
+            aria-label="Fechar aviso de portaria"
+            className="cursor-pointer rounded-lg p-1 text-[#6D4C41] hover:bg-[#FAF6F0]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   const messageToastElement = unreadMessageToast ? (
     <div className="fixed top-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-sm rounded-2xl border border-[#7C4A21]/30 bg-[#FFFFFF] p-4 shadow-xl print:hidden">
       <div className="flex items-start justify-between gap-3">
@@ -425,7 +639,15 @@ export function MedicationAndMealAlertMonitor({
     </div>
   ) : null;
 
-  if (!activeAlert) return messageToastElement;
+  if (!activeAlert) {
+    return (
+      <>
+        {messageToastElement}
+        {arrivedToastElement}
+        {pickupPillElement}
+      </>
+    );
+  }
 
   // 1) POP-UP CRÍTICO VERMELHO — ADMIN MEDICAÇÃO ATRASADA
   if (activeAlert.kind === "admin-medication") {

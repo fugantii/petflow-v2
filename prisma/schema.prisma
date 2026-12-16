@@ -518,6 +518,7 @@ model PickupNotice {
   arrivedAtGate   Boolean   @default(false)
   arrivedAtGateAt DateTime?
   viaGps          Boolean   @default(false)
+  arrivedSource   String?
   dismissedAt     DateTime?
   createdAt       DateTime  @default(now())
 
