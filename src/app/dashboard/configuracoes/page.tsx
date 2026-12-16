@@ -50,6 +50,10 @@ export default async function ConfiguracoesPage() {
     mealAdminAlertMinutes: rawBranch.mealAdminAlertMinutes,
     maxDaycareCapacity: rawBranch.maxDaycareCapacity,
     maxHotelCapacity: rawBranch.maxHotelCapacity,
+    pixKey: rawBranch.pixKey,
+    pixKeyType: rawBranch.pixKeyType,
+    pixRecipientName: rawBranch.pixRecipientName,
+    pixCity: rawBranch.pixCity,
   };
 
   return <BranchSettingsClient key={branch.id} branch={branch} />;

@@ -7,8 +7,12 @@ import {
   type FinanceTutorOption,
 } from "@/components/finance/finance-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
+import { resolveLedgerItemsBreakdown } from "@/lib/finance-breakdown";
 import { canManageFinancialAndHR } from "@/lib/permissions";
-import { getSaoPauloCurrentMonthString } from "@/lib/pricing";
+import {
+  extractBranchPricing,
+  getSaoPauloCurrentMonthString,
+} from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -45,19 +49,61 @@ export default async function FinanceiroPage({
 
   const { start, end } = getMonthDateBoundsSP(referenceMonth);
 
-  const [rawLedgers, rawExpenses, rawPayrolls, rawTutors] = await Promise.all([
-    prisma.ledgerEntry.findMany({
-      where: {
-        tenantId: ctx.tenantId,
-        branchId: ctx.branchId,
-        referenceMonth,
-      },
-      include: {
-        tutor: { select: { name: true } },
-        dog: { select: { name: true } },
-      },
-      orderBy: [{ createdAt: "desc" }],
-    }),
+  const [rawBranch, rawLedgers, rawExpenses, rawPayrolls, rawTutors] =
+    await Promise.all([
+      prisma.branch.findFirst({
+        where: { id: ctx.branchId, tenantId: ctx.tenantId },
+      }),
+      prisma.ledgerEntry.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          referenceMonth,
+        },
+        select: {
+          id: true,
+          tutorId: true,
+          dogId: true,
+          category: true,
+          description: true,
+          amount: true,
+          referenceMonth: true,
+          status: true,
+          paidAt: true,
+          createdAt: true,
+          itemsBreakdown: true,
+          paymentProofStatus: true,
+          paymentProofUploadedAt: true,
+          tutor: {
+            select: {
+              name: true,
+              exemptFromServiceFees: true,
+              dogLinks: {
+                where: {
+                  dog: {
+                    tenantId: ctx.tenantId,
+                    branchId: ctx.branchId,
+                    isActive: true,
+                  },
+                },
+                select: {
+                  dog: {
+                    select: {
+                      id: true,
+                      name: true,
+                      breed: true,
+                      fixedWeekdays: true,
+                      isActive: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+          dog: { select: { name: true } },
+        },
+        orderBy: [{ createdAt: "desc" }],
+      }),
     prisma.expenseEntry.findMany({
       where: {
         tenantId: ctx.tenantId,
@@ -104,20 +150,42 @@ export default async function FinanceiroPage({
     }),
   ]);
 
-  const ledgerEntries: FinanceLedgerItem[] = rawLedgers.map((l) => ({
-    id: l.id,
-    tutorId: l.tutorId,
-    tutorName: l.tutor.name,
-    dogId: l.dogId,
-    dogName: l.dog?.name ?? null,
-    category: l.category,
-    description: l.description,
-    amount: Number(l.amount),
-    referenceMonth: l.referenceMonth,
-    status: l.status,
-    paidAt: l.paidAt ? l.paidAt.toISOString() : null,
-    createdAt: l.createdAt.toISOString(),
-  }));
+  const branchPricing = rawBranch ? extractBranchPricing(rawBranch) : null;
+
+  const ledgerEntries: FinanceLedgerItem[] = rawLedgers.map((l) => {
+    const amount = Number(l.amount);
+    return {
+      id: l.id,
+      tutorId: l.tutorId,
+      tutorName: l.tutor.name,
+      dogId: l.dogId,
+      dogName: l.dog?.name ?? null,
+      category: l.category,
+      description: l.description,
+      amount,
+      referenceMonth: l.referenceMonth,
+      status: l.status,
+      paidAt: l.paidAt ? l.paidAt.toISOString() : null,
+      createdAt: l.createdAt.toISOString(),
+      itemsBreakdown: resolveLedgerItemsBreakdown({
+        rawItemsBreakdown: l.itemsBreakdown,
+        category: l.category,
+        description: l.description,
+        amount,
+        dogName: l.dog?.name ?? null,
+        tutorDogs: l.tutor.dogLinks.map((dl) => dl.dog),
+        branchPricing,
+        exemptFromServiceFees: l.tutor.exemptFromServiceFees,
+      }),
+      hasPaymentProof:
+        Boolean(l.paymentProofUploadedAt) &&
+        (l.paymentProofStatus ?? "NONE") !== "NONE",
+      paymentProofStatus: l.paymentProofStatus ?? "NONE",
+      paymentProofUploadedAt: l.paymentProofUploadedAt
+        ? l.paymentProofUploadedAt.toISOString()
+        : null,
+    };
+  });
 
   const expenses: FinanceExpenseItem[] = rawExpenses.map((e) => ({
     id: e.id,

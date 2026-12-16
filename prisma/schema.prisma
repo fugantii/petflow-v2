@@ -178,6 +178,10 @@ model Branch {
   mealAdminAlertMinutes       Int     @default(120)
   maxDaycareCapacity          Int     @default(30)
   maxHotelCapacity            Int     @default(15)
+  pixKey                      String?
+  pixKeyType                  String?
+  pixRecipientName            String?
+  pixCity                     String? @default("SAO PAULO")
 
   tenant             Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   tutors             Tutor[]
@@ -555,18 +559,22 @@ model Contract {
 }
 
 model LedgerEntry {
-  id             String         @id @default(cuid())
-  tenantId       String
-  branchId       String
-  tutorId        String
-  dogId          String?
-  category       LedgerCategory
-  description    String
-  amount         Decimal        @db.Decimal(10, 2)
-  referenceMonth String
-  status         LedgerStatus   @default(OPEN)
-  paidAt         DateTime?
-  createdAt      DateTime       @default(now())
+  id                     String         @id @default(cuid())
+  tenantId               String
+  branchId               String
+  tutorId                String
+  dogId                  String?
+  category               LedgerCategory
+  description            String
+  amount                 Decimal        @db.Decimal(10, 2)
+  referenceMonth         String
+  status                 LedgerStatus   @default(OPEN)
+  paidAt                 DateTime?
+  itemsBreakdown         Json?
+  paymentProofUrl        String?        @db.Text
+  paymentProofUploadedAt DateTime?
+  paymentProofStatus     String?        @default("NONE")
+  createdAt              DateTime       @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)

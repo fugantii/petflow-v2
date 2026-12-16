@@ -1,15 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ExpenseStatus, LedgerCategory, LedgerStatus } from "@prisma/client";
+import {
+  ExpenseStatus,
+  LedgerCategory,
+  LedgerStatus,
+  Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
+import { computeMonthlyBillingPreview } from "@/lib/monthly-billing";
 import { canManageFinancialAndHR } from "@/lib/permissions";
-import {
-  calculateTutorMonthlyFee,
-  extractBranchPricing,
-  roundCurrency,
-} from "@/lib/pricing";
+import { roundCurrency } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 import {
   ALLOWED_UPLOAD_MIMES,
@@ -25,7 +27,8 @@ export interface FinanceActionResult {
 const monthRegex = /^\d{4}-\d{2}$/;
 
 export async function generateMonthlyLedgersAction(
-  referenceMonth: string
+  referenceMonth: string,
+  selectedTutorIds?: string[]
 ): Promise<FinanceActionResult> {
   const ctx = await requireScopedAuthContext();
   if (!canManageFinancialAndHR(ctx)) {
@@ -37,133 +40,47 @@ export async function generateMonthlyLedgersAction(
   }
 
   const { tenantId, branchId } = ctx;
+  const preview = await computeMonthlyBillingPreview({
+    tenantId,
+    branchId,
+    referenceMonth,
+  });
 
-  const [branch, tutors, existingMonthEntries] = await Promise.all([
-    prisma.branch.findFirst({
-      where: { id: branchId, tenantId },
-    }),
-    prisma.tutor.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { branchId },
-          {
-            dogLinks: {
-              some: {
-                dog: { branchId, isActive: true },
-              },
-            },
-          },
-        ],
-      },
-      include: {
-        dogLinks: {
-          where: {
-            dog: {
-              tenantId,
-              branchId,
-              isActive: true,
-            },
-          },
-          include: {
-            dog: {
-              select: {
-                id: true,
-                name: true,
-                breed: true,
-                fixedWeekdays: true,
-                isActive: true,
-              },
-            },
-          },
-        },
-        contracts: {
-          where: {
-            tenantId,
-            branchId,
-            status: "SIGNED",
-          },
-          select: { id: true },
-          take: 1,
-        },
-      },
-    }),
-    prisma.ledgerEntry.findMany({
-      where: {
-        tenantId,
-        branchId,
-        referenceMonth,
-        category: "MONTHLY",
-      },
-      select: { tutorId: true },
-    }),
-  ]);
-
-  if (!branch) {
-    return { ok: false, message: "Filial ativa não encontrada." };
+  if ("error" in preview) {
+    return { ok: false, message: preview.error };
   }
 
-  const existingTutorIds = new Set(existingMonthEntries.map((e) => e.tutorId));
-  const pricing = extractBranchPricing(branch);
+  const selectedSet =
+    Array.isArray(selectedTutorIds) ? new Set(selectedTutorIds) : null;
 
-  let createdCount = 0;
-  let skippedExisting = 0;
+  if (selectedSet && selectedSet.size === 0) {
+    return {
+      ok: false,
+      message: "Selecione pelo menos um tutor para gerar as cobranças.",
+    };
+  }
+
+  const targets = selectedSet
+    ? preview.eligibleTutors.filter((t) => selectedSet.has(t.tutorId))
+    : preview.eligibleTutors;
+
+  const skippedExisting = preview.alreadyGeneratedTutors.length;
   let exemptCount = 0;
 
-  const toCreate: {
-    tenantId: string;
-    branchId: string;
-    tutorId: string;
-    category: LedgerCategory;
-    description: string;
-    amount: number;
-    referenceMonth: string;
-    status: LedgerStatus;
-  }[] = [];
-
-  for (const tutor of tutors) {
-    const activeDogs = tutor.dogLinks.map((l) => l.dog);
-    const hasFixedWeekdays = activeDogs.some((d) => d.fixedWeekdays.length > 0);
-    const hasSignedContract = tutor.contracts.length > 0;
-
-    if (!hasFixedWeekdays && !hasSignedContract) {
-      continue;
-    }
-
-    if (existingTutorIds.has(tutor.id)) {
-      skippedExisting += 1;
-      continue;
-    }
-
-    const calc = calculateTutorMonthlyFee({
-      dogs: activeDogs,
-      pricing,
-      exemptFromServiceFees: tutor.exemptFromServiceFees,
-    });
-
-    if (!tutor.exemptFromServiceFees && calc.totalAmount <= 0) {
-      continue;
-    }
-
-    const dogNames = activeDogs.map((d) => d.name).join(", ");
-    const description = tutor.exemptFromServiceFees
-      ? `Mensalidade ${referenceMonth} (${dogNames || "Benefício Sócio/Equipe"}) — Isento`
-      : `Mensalidade Creche ${referenceMonth} (${dogNames || tutor.name})`;
-
-    toCreate.push({
+  const toCreate: Prisma.LedgerEntryCreateManyInput[] = targets.map((t) => {
+    if (t.exemptFromServiceFees) exemptCount += 1;
+    return {
       tenantId,
       branchId,
-      tutorId: tutor.id,
-      category: "MONTHLY",
-      description,
-      amount: tutor.exemptFromServiceFees ? 0 : calc.totalAmount,
+      tutorId: t.tutorId,
+      category: "MONTHLY" as LedgerCategory,
+      description: t.description,
+      amount: t.totalAmount,
       referenceMonth,
-      status: tutor.exemptFromServiceFees ? "EXEMPT" : "OPEN",
-    });
-
-    createdCount += 1;
-    if (tutor.exemptFromServiceFees) exemptCount += 1;
-  }
+      status: (t.exemptFromServiceFees ? "EXEMPT" : "OPEN") as LedgerStatus,
+      itemsBreakdown: t.itemsBreakdown as unknown as Prisma.InputJsonValue,
+    };
+  });
 
   if (toCreate.length > 0) {
     await prisma.ledgerEntry.createMany({ data: toCreate });
@@ -173,6 +90,7 @@ export async function generateMonthlyLedgersAction(
   revalidatePath("/dashboard");
   revalidatePath("/tutor");
 
+  const createdCount = toCreate.length;
   if (createdCount === 0) {
     return {
       ok: true,
@@ -279,7 +197,7 @@ export async function updateLedgerStatusAction(
       tenantId: ctx.tenantId,
       branchId: ctx.branchId,
     },
-    select: { id: true },
+    select: { id: true, paymentProofStatus: true },
   });
 
   if (!existing) {
@@ -291,6 +209,11 @@ export async function updateLedgerStatusAction(
     data: {
       status: nextStatus,
       paidAt: nextStatus === "PAID" ? new Date() : null,
+      ...(nextStatus === "PAID" &&
+      existing.paymentProofStatus &&
+      existing.paymentProofStatus !== "NONE"
+        ? { paymentProofStatus: "APPROVED" }
+        : {}),
     },
   });
 
@@ -302,8 +225,40 @@ export async function updateLedgerStatusAction(
     ok: true,
     message:
       nextStatus === "PAID"
-        ? "Pagamento confirmado e baixado no financeiro!"
+        ? "Pagamento confirmado, baixado no financeiro e lançado no Livro-Caixa!"
         : "Lançamento dispensado / isentado.",
+  };
+}
+
+export async function rejectLedgerProofAction(
+  entryId: string
+): Promise<FinanceActionResult> {
+  const ctx = await requireScopedAuthContext();
+  if (!canManageFinancialAndHR(ctx)) {
+    return { ok: false, message: "Sem permissão para recusar comprovante." };
+  }
+
+  const updated = await prisma.ledgerEntry.updateMany({
+    where: {
+      id: entryId,
+      tenantId: ctx.tenantId,
+      branchId: ctx.branchId,
+    },
+    data: {
+      paymentProofStatus: "REJECTED",
+    },
+  });
+
+  if (updated.count === 0) {
+    return { ok: false, message: "Lançamento não encontrado nesta filial." };
+  }
+
+  revalidatePath("/dashboard/financeiro");
+  revalidatePath("/tutor");
+
+  return {
+    ok: true,
+    message: "Comprovante recusado. O tutor já pode enviar um novo arquivo.",
   };
 }
 

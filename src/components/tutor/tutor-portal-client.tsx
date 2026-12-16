@@ -1,25 +1,31 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Image from "next/image";
+import QRCode from "qrcode";
 import {
   Bath,
   BedDouble,
   BookOpenText,
   CalendarDays,
   Car,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   Dog as DogIcon,
   FileCheck2,
   FileSignature,
   MapPinCheck,
   Printer,
+  QrCode,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Syringe,
+  Upload,
   Users,
   Utensils,
   X,
@@ -38,6 +44,7 @@ import {
   requestHotelFromTutorAction,
   sendOnTheWayNoticeAction,
 } from "@/app/actions/tutor-portal-actions";
+import { ChargeDetailsAccordion } from "@/components/finance/ChargeDetailsAccordion";
 import {
   TutorMessagesSection,
   type TutorAnnouncementItem,
@@ -47,6 +54,7 @@ import {
   TutorStaysSection,
   type TutorHotelStayItem,
 } from "@/components/tutor/tutor-stays-section";
+import type { ChargeBreakdownItem } from "@/lib/finance-breakdown";
 import {
   BATH_SERVICE_OPTIONS,
   BATH_STATUS_LABELS,
@@ -82,6 +90,7 @@ export interface TutorDogCardData {
   branchLongitude: number | null;
   branchGeofenceRadiusMeters: number;
   todayStatus: "HOTEL" | "DAYCARE" | "CHECKED_OUT" | "HOME";
+  checkedOutAt: string | null;
   todayDiary: {
     status: string;
     meals: { label: string; status: string | null }[];
@@ -172,6 +181,12 @@ export interface TutorLedgerSummary {
   dogName: string | null;
   paidAt: string | null;
   createdAt: string;
+  itemsBreakdown: ChargeBreakdownItem[];
+  paymentProofStatus: string;
+  paymentProofUploadedAt: string | null;
+  pixCode: string | null;
+  pixRecipientName: string | null;
+  pixCity: string | null;
 }
 
 interface TutorPortalClientProps {
@@ -249,7 +264,7 @@ const DOG_TODAY_STATUS_META: Record<
     className: "bg-emerald-600 text-white",
   },
   CHECKED_OUT: {
-    label: "Já foi embora",
+    label: "Retirado hoje",
     className: "bg-[#EFE6DA] text-[#5D3718]",
   },
   HOME: {
@@ -287,17 +302,161 @@ export function TutorPortalClient({
     text: string;
   } | null>(null);
 
+  const [liveDogs, setLiveDogs] = useState<TutorDogCardData[]>(dogs);
+  const [livePickupNotices, setLivePickupNotices] = useState<
+    TutorActivePickupNotice[]
+  >(activePickupNotices);
+  const [syncingStatus, setSyncingStatus] = useState(false);
+
+  useEffect(() => {
+    setLiveDogs(dogs);
+  }, [dogs]);
+
+  useEffect(() => {
+    setLivePickupNotices(activePickupNotices);
+  }, [activePickupNotices]);
+
   const presentDogs = useMemo(
     () =>
-      dogs.filter(
+      liveDogs.filter(
         (d) => d.todayStatus === "HOTEL" || d.todayStatus === "DAYCARE"
       ),
-    [dogs]
+    [liveDogs]
   );
 
   const [selectedPickupDogIds, setSelectedPickupDogIds] = useState<string[]>(
-    () => presentDogs.map((d) => d.id)
+    () =>
+      dogs
+        .filter((d) => d.todayStatus === "HOTEL" || d.todayStatus === "DAYCARE")
+        .map((d) => d.id)
   );
+
+  useEffect(() => {
+    const presentIds = new Set(presentDogs.map((d) => d.id));
+    setSelectedPickupDogIds((prev) => {
+      const filtered = prev.filter((id) => presentIds.has(id));
+      if (filtered.length > 0) return filtered;
+      return presentDogs.map((d) => d.id);
+    });
+  }, [presentDogs]);
+
+  const syncInFlightRef = useRef(false);
+
+  const syncLiveStatus = useCallback(
+    async (manual = false) => {
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      if (manual) setSyncingStatus(true);
+      try {
+        const res = await fetch("/api/tutor/live-status", {
+          method: "GET",
+          cache: "no-store",
+          headers: { "Cache-Control": "no-cache" },
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          dogs?: {
+            id: string;
+            todayStatus: TutorDogCardData["todayStatus"];
+            checkedOutAt: string | null;
+            todayDiaryStatus: string | null;
+          }[];
+          activePickupNotices?: TutorActivePickupNotice[];
+        };
+
+        if (!data.dogs) return;
+
+        const statusMap = new Map(data.dogs.map((d) => [d.id, d]));
+        let changed = false;
+
+        setLiveDogs((prev) => {
+          const next = prev.map((dog) => {
+            const remote = statusMap.get(dog.id);
+            if (!remote) return dog;
+            if (
+              remote.todayStatus !== dog.todayStatus ||
+              remote.checkedOutAt !== dog.checkedOutAt ||
+              (remote.todayDiaryStatus ?? null) !==
+                (dog.todayDiary?.status ?? null)
+            ) {
+              changed = true;
+              return {
+                ...dog,
+                todayStatus: remote.todayStatus,
+                checkedOutAt: remote.checkedOutAt,
+                todayDiary: dog.todayDiary
+                  ? {
+                      ...dog.todayDiary,
+                      status:
+                        remote.todayDiaryStatus ?? dog.todayDiary.status,
+                    }
+                  : dog.todayDiary,
+              };
+            }
+            return dog;
+          });
+          return changed ? next : prev;
+        });
+
+        if (data.activePickupNotices) {
+          setLivePickupNotices((prev) => {
+            const prevJson = JSON.stringify(prev);
+            const nextJson = JSON.stringify(data.activePickupNotices);
+            if (prevJson !== nextJson) {
+              changed = true;
+              return data.activePickupNotices!;
+            }
+            return prev;
+          });
+        }
+
+        if (changed || manual) {
+          router.refresh();
+        }
+      } catch {
+        // Silencioso em caso de rede instável no PWA
+      } finally {
+        syncInFlightRef.current = false;
+        if (manual) setSyncingStatus(false);
+      }
+    },
+    [router]
+  );
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void syncLiveStatus(false);
+      }
+    };
+    const handleFocusOrShow = () => {
+      void syncLiveStatus(false);
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleFocusOrShow);
+    window.addEventListener("pageshow", handleFocusOrShow);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", handleFocusOrShow);
+      window.removeEventListener("pageshow", handleFocusOrShow);
+    };
+  }, [syncLiveStatus]);
+
+  useEffect(() => {
+    const hasActivePresenceOrNotice =
+      presentDogs.length > 0 || livePickupNotices.length > 0;
+    if (!hasActivePresenceOrNotice) return;
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncLiveStatus(false);
+      }
+    }, 20_000);
+
+    return () => window.clearInterval(timer);
+  }, [presentDogs.length, livePickupNotices.length, syncLiveStatus]);
   const [estimatedTime, setEstimatedTime] = useState<string>(
     ESTIMATED_OPTIONS[0]
   );
@@ -328,6 +487,145 @@ export function TutorPortalClient({
   const [contractAccepted, setContractAccepted] = useState(false);
   const [signingContract, setSigningContract] = useState(false);
   const [signError, setSignError] = useState<string | null>(null);
+
+  // Pix Copia e Cola & Comprovante de Pagamento
+  const [localLedgerOverrides, setLocalLedgerOverrides] = useState<
+    Record<string, { paymentProofStatus: string; paymentProofUploadedAt: string }>
+  >({});
+  const [pixModalEntry, setPixModalEntry] =
+    useState<TutorLedgerSummary | null>(null);
+  const [pixQrDataUrl, setPixQrDataUrl] = useState<string | null>(null);
+  const [pixCopied, setPixCopied] = useState(false);
+  const [uploadingProofId, setUploadingProofId] = useState<string | null>(null);
+  const proofInputRef = useRef<HTMLInputElement | null>(null);
+  const proofTargetEntryIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!pixModalEntry?.pixCode) {
+      setPixQrDataUrl(null);
+      return;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(pixModalEntry.pixCode, {
+      width: 240,
+      margin: 2,
+      color: { dark: "#3E2723", light: "#FFFFFF" },
+    })
+      .then((url) => {
+        if (!cancelled) setPixQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setPixQrDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pixModalEntry]);
+
+  async function handleCopyPixCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setPixCopied(true);
+      window.setTimeout(() => setPixCopied(false), 2500);
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Não foi possível copiar automaticamente. Selecione e copie o código Pix.",
+      });
+    }
+  }
+
+  function triggerProofUpload(entryId: string) {
+    proofTargetEntryIdRef.current = entryId;
+    if (proofInputRef.current) {
+      proofInputRef.current.value = "";
+      proofInputRef.current.click();
+    }
+  }
+
+  async function handleProofFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    const entryId = proofTargetEntryIdRef.current;
+    if (!file || !entryId) return;
+
+    const allowedTypes = new Set([
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "application/pdf",
+    ]);
+    if (!allowedTypes.has(file.type)) {
+      setFeedback({
+        type: "error",
+        text: "Formato não suportado. Envie JPG, PNG, WEBP ou PDF.",
+      });
+      return;
+    }
+
+    if (file.size > 3 * 1024 * 1024) {
+      setFeedback({
+        type: "error",
+        text: "O comprovante excede o limite máximo de 3MB.",
+      });
+      return;
+    }
+
+    setUploadingProofId(entryId);
+    setFeedback(null);
+
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("Falha ao ler arquivo"));
+        reader.readAsDataURL(file);
+      });
+
+      const res = await fetch(`/api/tutor/invoices/${entryId}/proof`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proofDataUrl: dataUrl }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        paymentProofStatus?: string;
+        paymentProofUploadedAt?: string;
+      };
+
+      if (!res.ok || !data.ok) {
+        setFeedback({
+          type: "error",
+          text: data.error ?? "Não foi possível enviar o comprovante.",
+        });
+        return;
+      }
+
+      setLocalLedgerOverrides((prev) => ({
+        ...prev,
+        [entryId]: {
+          paymentProofStatus: data.paymentProofStatus ?? "PENDING_REVIEW",
+          paymentProofUploadedAt:
+            data.paymentProofUploadedAt ?? new Date().toISOString(),
+        },
+      }));
+      setFeedback({
+        type: "success",
+        text:
+          data.message ??
+          "Comprovante enviado! Aguardando conferência da equipe.",
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Erro de conexão ao enviar o comprovante.",
+      });
+    } finally {
+      setUploadingProofId(null);
+    }
+  }
 
   const pendingContracts = useMemo(
     () => contracts.filter((c) => c.status === "PENDING_SIGNATURE"),
@@ -509,8 +807,8 @@ export function TutorPortalClient({
   }
 
   const dogsWithDiaryToday = useMemo(
-    () => dogs.filter((d) => d.todayDiary !== null),
-    [dogs]
+    () => liveDogs.filter((d) => d.todayDiary !== null),
+    [liveDogs]
   );
 
   return (
@@ -576,10 +874,21 @@ export function TutorPortalClient({
       {/* BLOCO 1: STATUS DE HOJE & AVISO DE PORTARIA (AGRUPAMENTO + GPS LGPD) */}
       {/* ==================================================================== */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-semibold text-[#3E2723]">
-            Status de Hoje & Meus Cães ({dogs.length})
+            Status de Hoje & Meus Cães ({liveDogs.length})
           </h2>
+          <button
+            type="button"
+            disabled={syncingStatus}
+            onClick={() => void syncLiveStatus(true)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#7C4A21] transition hover:bg-[#FAF6F0] disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${syncingStatus ? "animate-spin" : ""}`}
+            />
+            {syncingStatus ? "Atualizando..." : "Atualizar"}
+          </button>
         </div>
 
         {/* Card de Retirada / Portaria (quando >= 1 cão está PRESENT) */}
@@ -601,9 +910,9 @@ export function TutorPortalClient({
             </div>
 
             {/* Avisos ativos enviados hoje */}
-            {activePickupNotices.length > 0 ? (
+            {livePickupNotices.length > 0 ? (
               <div className="mt-4 space-y-2">
-                {activePickupNotices.map((notice) => {
+                {livePickupNotices.map((notice) => {
                   const names = notice.dogNames.join(" + ");
                   if (notice.arrivedAtGate) {
                     return (
@@ -697,13 +1006,13 @@ export function TutorPortalClient({
                 disabled={isPending || selectedPickupDogIds.length === 0}
                 onClick={handleConfirmGateArrival}
                 className={
-                  activePickupNotices.some((n) => !n.arrivedAtGate)
+                  livePickupNotices.some((n) => !n.arrivedAtGate)
                     ? "inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 sm:text-sm"
                     : "inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-600/40 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 sm:text-sm"
                 }
               >
                 <MapPinCheck className="h-4 w-4" />
-                {activePickupNotices.some((n) => !n.arrivedAtGate)
+                {livePickupNotices.some((n) => !n.arrivedAtGate)
                   ? "Cheguei na Portaria"
                   : "Já estou na portaria"}
               </button>
@@ -711,7 +1020,7 @@ export function TutorPortalClient({
           </div>
         ) : null}
 
-        {dogs.length === 0 ? (
+        {liveDogs.length === 0 ? (
           <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-8 text-center">
             <DogIcon className="mx-auto h-10 w-10 text-[#8D6E63]" />
             <h3 className="mt-3 text-base font-semibold text-[#3E2723]">
@@ -723,8 +1032,12 @@ export function TutorPortalClient({
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            {dogs.map((dog) => {
+            {liveDogs.map((dog) => {
               const statusMeta = DOG_TODAY_STATUS_META[dog.todayStatus];
+              const statusLabel =
+                dog.todayStatus === "CHECKED_OUT" && dog.checkedOutAt
+                  ? `Retirado hoje às ${formatTimeSP(dog.checkedOutAt)}`
+                  : statusMeta.label;
               const weekdayLabels = dog.fixedWeekdays
                 .map(
                   (d) =>
@@ -769,11 +1082,25 @@ export function TutorPortalClient({
                             {DOG_SIZE_LABELS[dog.size] ?? dog.size}
                           </span>
                         </div>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${statusMeta.className}`}
-                        >
-                          {statusMeta.label}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${statusMeta.className}`}
+                          >
+                            {statusLabel}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={syncingStatus}
+                            onClick={() => void syncLiveStatus(true)}
+                            title="Atualizar status"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#DFD2C0] bg-[#FAF6F0] px-2 py-0.5 text-[11px] font-semibold text-[#7C4A21] hover:bg-[#EFE6DA] disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${syncingStatus ? "animate-spin" : ""}`}
+                            />
+                            <span className="sr-only">Atualizar</span>
+                          </button>
+                        </div>
                       </div>
 
                       <p className="text-sm text-[#6D4C41]">
@@ -1272,37 +1599,94 @@ export function TutorPortalClient({
                 Nenhum lançamento financeiro registrado até o momento.
               </p>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {ledgerEntries.map((entry) => {
                   const statusMeta = LEDGER_STATUS_META[entry.status];
+                  const override = localLedgerOverrides[entry.id];
+                  const proofStatus =
+                    override?.paymentProofStatus ?? entry.paymentProofStatus;
+                  const isUploadingProof = uploadingProofId === entry.id;
+
                   return (
                     <div
                       key={entry.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0]/60 px-3.5 py-2.5 text-xs"
+                      className="space-y-2.5 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0]/60 px-3.5 py-3 text-xs"
                     >
-                      <div className="min-w-0">
-                        <p className="font-bold text-[#3E2723]">
-                          {entry.description}
-                        </p>
-                        <p className="text-[11px] text-[#6D4C41]">
-                          {LEDGER_CATEGORY_LABELS[entry.category]} • Ref.{" "}
-                          {formatReferenceMonthLabel(entry.referenceMonth)}
-                          {entry.dogName ? ` • ${entry.dogName}` : ""}
-                          {entry.paidAt
-                            ? ` • Pago em ${formatDateBR(entry.paidAt)}`
-                            : ""}
-                        </p>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#3E2723]">
+                            {entry.description}
+                          </p>
+                          <p className="text-[11px] text-[#6D4C41]">
+                            {LEDGER_CATEGORY_LABELS[entry.category]} • Ref.{" "}
+                            {formatReferenceMonthLabel(entry.referenceMonth)}
+                            {entry.dogName ? ` • ${entry.dogName}` : ""}
+                            {entry.paidAt
+                              ? ` • Pago em ${formatDateBR(entry.paidAt)}`
+                              : ""}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-[#3E2723]">
+                            {formatCurrencyBRL(entry.amount)}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusMeta.className}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-[#3E2723]">
-                          {formatCurrencyBRL(entry.amount)}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusMeta.className}`}
-                        >
-                          {statusMeta.label}
-                        </span>
-                      </div>
+
+                      {proofStatus === "PENDING_REVIEW" && entry.status === "OPEN" ? (
+                        <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-2.5 py-1 text-[11px] font-semibold text-sky-900">
+                          <Clock className="h-3.5 w-3.5" />
+                          Comprovante enviado • Aguardando conferência
+                        </div>
+                      ) : proofStatus === "REJECTED" && entry.status === "OPEN" ? (
+                        <div className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-2.5 py-1 text-[11px] font-semibold text-red-800">
+                          <ShieldAlert className="h-3.5 w-3.5" />
+                          Comprovante recusado • Envie um novo arquivo
+                        </div>
+                      ) : null}
+
+                      <ChargeDetailsAccordion
+                        items={entry.itemsBreakdown}
+                        totalAmount={entry.amount}
+                        compact
+                      />
+
+                      {entry.status === "OPEN" && entry.amount > 0 ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {entry.pixCode ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPixCopied(false);
+                                setPixModalEntry(entry);
+                              }}
+                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#653B19]"
+                            >
+                              <QrCode className="h-3.5 w-3.5" />
+                              Pagar via Pix
+                            </button>
+                          ) : null}
+
+                          <button
+                            type="button"
+                            disabled={isUploadingProof}
+                            onClick={() => triggerProofUpload(entry.id)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#3E2723] transition hover:bg-[#FAF6F0] disabled:opacity-50"
+                          >
+                            <Upload className="h-3.5 w-3.5 text-[#7C4A21]" />
+                            {isUploadingProof
+                              ? "Enviando..."
+                              : proofStatus === "PENDING_REVIEW"
+                                ? "Reenviar Comprovante"
+                                : "Anexar Comprovante"}
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -1700,6 +2084,111 @@ export function TutorPortalClient({
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      <input
+        ref={proofInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,application/pdf"
+        onChange={handleProofFileChange}
+        className="hidden"
+      />
+
+      {pixModalEntry && pixModalEntry.pixCode ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs print:hidden"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#E6D9C8] bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase text-[#7C4A21]">
+                  Pagamento Instantâneo • Pix
+                </p>
+                <h3 className="text-base font-bold text-[#3E2723]">
+                  {pixModalEntry.description}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPixModalEntry(null)}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white p-1.5 text-[#3E2723] hover:bg-[#FAF6F0]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-[#E8DDD0] bg-[#FAF6F0] p-4 text-center">
+              <p className="text-xs font-semibold uppercase text-[#6D4C41]">
+                Valor exato da cobrança
+              </p>
+              <p className="mt-1 text-2xl font-bold text-[#7C4A21]">
+                {formatCurrencyBRL(pixModalEntry.amount)}
+              </p>
+              {pixModalEntry.pixRecipientName ? (
+                <p className="mt-1 text-[11px] text-[#6D4C41]">
+                  Recebedor: <strong>{pixModalEntry.pixRecipientName}</strong>
+                  {pixModalEntry.pixCity ? ` • ${pixModalEntry.pixCity}` : ""}
+                </p>
+              ) : null}
+
+              <div className="mt-4 flex justify-center">
+                {pixQrDataUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={pixQrDataUrl}
+                    alt="QR Code Pix"
+                    className="h-48 w-48 rounded-xl border border-[#E6D9C8] bg-white p-2"
+                  />
+                ) : (
+                  <div className="flex h-48 w-48 items-center justify-center rounded-xl border border-[#E6D9C8] bg-white text-xs text-[#6D4C41]">
+                    Gerando QR Code...
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              <p className="text-xs font-semibold uppercase text-[#6D4C41]">
+                Pix Copia e Cola
+              </p>
+              <div className="max-h-20 overflow-y-auto rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] p-2.5 font-mono text-[11px] break-all text-[#3E2723]">
+                {pixModalEntry.pixCode}
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPixCode(pixModalEntry.pixCode!)}
+                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#7C4A21] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#653B19]"
+                >
+                  {pixCopied ? (
+                    <>
+                      <Check className="h-4 w-4" />
+                      Código Pix copiado!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      Copiar código Pix
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = pixModalEntry.id;
+                    setPixModalEntry(null);
+                    triggerProofUpload(id);
+                  }}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-white px-4 py-2.5 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
+                >
+                  <Upload className="h-4 w-4 text-[#7C4A21]" />
+                  Anexar Comprovante
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -22,13 +22,19 @@ import type {
 import type { TutorHotelStayItem } from "@/components/tutor/tutor-stays-section";
 import { requireAuthContext } from "@/lib/auth-context";
 import { getSaoPauloDayBounds, getSaoPauloTodayDateString } from "@/lib/date";
-import { getEffectiveMealStatusForToday } from "@/lib/diary-helpers";
+import { resolveLedgerItemsBreakdown } from "@/lib/finance-breakdown";
 import { formatDisplayGreetingName } from "@/lib/format";
 import { sanitizeContractHtml } from "@/lib/html-security";
-import { getSaoPauloCurrentMonthString } from "@/lib/pricing";
+import { generatePixBrCode, normalizePixKey } from "@/lib/pix";
+import { extractBranchPricing, getSaoPauloCurrentMonthString } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
+import {
+  buildTodayDiaryPayload,
+  resolveDogTodayStatus,
+} from "@/lib/tutor-live-status";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function TutorPortalPage() {
   const ctx = await requireAuthContext();
@@ -181,7 +187,11 @@ export default async function TutorPortalPage() {
                     {
                       modality: "HOTEL",
                       status: "PRESENT",
+                      checkOutAt: null,
                       date: { lt: todaySP },
+                    },
+                    {
+                      checkOutAt: { gte: startOfDay, lte: endOfDay },
                     },
                   ],
                 },
@@ -260,8 +270,58 @@ export default async function TutorPortalPage() {
               tenantId: ctx.tenantId,
               tutorId: { in: tutorIds },
             },
-            include: {
+            select: {
+              id: true,
+              category: true,
+              description: true,
+              amount: true,
+              referenceMonth: true,
+              status: true,
+              paidAt: true,
+              createdAt: true,
+              itemsBreakdown: true,
+              paymentProofStatus: true,
+              paymentProofUploadedAt: true,
               dog: { select: { name: true } },
+              branch: {
+                select: {
+                  name: true,
+                  pixKey: true,
+                  pixKeyType: true,
+                  pixRecipientName: true,
+                  pixCity: true,
+                  closingTime: true,
+                  lateFeePerBlock: true,
+                  lateFeeBlockMinutes: true,
+                  price1xWeek: true,
+                  price2xWeek: true,
+                  price3xWeek: true,
+                  price4xWeek: true,
+                  price5xWeek: true,
+                  extraDayPrice: true,
+                  defaultHotelDailyRate: true,
+                  siblingDiscountPercent: true,
+                },
+              },
+              tutor: {
+                select: {
+                  exemptFromServiceFees: true,
+                  dogLinks: {
+                    where: { dog: { isActive: true } },
+                    select: {
+                      dog: {
+                        select: {
+                          id: true,
+                          name: true,
+                          breed: true,
+                          fixedWeekdays: true,
+                          isActive: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
             },
             orderBy: [{ referenceMonth: "desc" }, { createdAt: "desc" }],
             take: 50,
@@ -304,50 +364,8 @@ export default async function TutorPortalPage() {
 
   const dogs: TutorDogCardData[] = rawDogs.map((dog) => {
     const todayDiary = todayDiaryByDogId.get(dog.id);
-    const todayStatus: TutorDogCardData["todayStatus"] = !todayDiary
-      ? "HOME"
-      : todayDiary.status === "PRESENT"
-        ? todayDiary.modality === "HOTEL"
-          ? "HOTEL"
-          : "DAYCARE"
-        : "CHECKED_OUT";
-
-    const todayDiaryMeals = todayDiary
-      ? [
-          todayDiary.breakfastEnabled
-            ? {
-                label: "Café da Manhã",
-                status: getEffectiveMealStatusForToday(
-                  todayDiary,
-                  "breakfast",
-                  todaySP
-                ),
-              }
-            : null,
-          todayDiary.lunchEnabled
-            ? {
-                label: "Almoço",
-                status: getEffectiveMealStatusForToday(
-                  todayDiary,
-                  "lunch",
-                  todaySP
-                ),
-              }
-            : null,
-          todayDiary.dinnerEnabled
-            ? {
-                label: "Jantar",
-                status: getEffectiveMealStatusForToday(
-                  todayDiary,
-                  "dinner",
-                  todaySP
-                ),
-              }
-            : null,
-        ].filter((item): item is { label: string; status: string | null } =>
-          Boolean(item)
-        )
-      : [];
+    const resolvedStatus = resolveDogTodayStatus(todayDiary, todaySP);
+    const diaryPayload = buildTodayDiaryPayload(todayDiary, todaySP);
 
     return {
       id: dog.id,
@@ -366,17 +384,9 @@ export default async function TutorPortalPage() {
       branchLatitude: dog.branch.latitude,
       branchLongitude: dog.branch.longitude,
       branchGeofenceRadiusMeters: dog.branch.geofenceRadiusMeters,
-      todayStatus,
-      todayDiary: todayDiary
-        ? {
-            status: todayDiary.status,
-            meals: todayDiaryMeals,
-            stoolStatus: todayDiary.stoolStatus,
-            behaviors: todayDiary.behaviors,
-            diaryNotes: todayDiary.diaryNotes,
-            photoOfDayUrl: todayDiary.photoOfDayUrl,
-          }
-        : null,
+      todayStatus: resolvedStatus.todayStatus,
+      checkedOutAt: resolvedStatus.checkedOutAt,
+      todayDiary: diaryPayload,
       vaccines: dog.vaccineRecords.map((v) => ({
         id: v.id,
         name: v.name,
@@ -484,17 +494,55 @@ export default async function TutorPortalPage() {
   }));
 
   const currentMonthSP = getSaoPauloCurrentMonthString(now);
-  const ledgerEntries: TutorLedgerSummary[] = rawLedgerEntries.map((l) => ({
-    id: l.id,
-    category: l.category,
-    description: l.description,
-    amount: Number(l.amount),
-    referenceMonth: l.referenceMonth,
-    status: l.status,
-    dogName: l.dog?.name ?? null,
-    paidAt: l.paidAt ? l.paidAt.toISOString() : null,
-    createdAt: l.createdAt.toISOString(),
-  }));
+  const ledgerEntries: TutorLedgerSummary[] = rawLedgerEntries.map((l) => {
+    const amount = Number(l.amount);
+    const itemsBreakdown = resolveLedgerItemsBreakdown({
+      rawItemsBreakdown: l.itemsBreakdown,
+      category: l.category,
+      description: l.description,
+      amount,
+      dogName: l.dog?.name ?? null,
+      tutorDogs: l.tutor.dogLinks.map((dl) => dl.dog),
+      branchPricing: extractBranchPricing(l.branch),
+      exemptFromServiceFees: l.tutor.exemptFromServiceFees,
+    });
+
+    const normalizedPixKey = l.branch.pixKey
+      ? normalizePixKey(l.branch.pixKey, l.branch.pixKeyType)
+      : "";
+    const pixCode =
+      l.status === "OPEN" && amount > 0 && normalizedPixKey
+        ? generatePixBrCode({
+            pixKey: normalizedPixKey,
+            merchantName:
+              l.branch.pixRecipientName || ctx.tenant?.name || l.branch.name,
+            merchantCity: l.branch.pixCity || "SAO PAULO",
+            amount,
+            txid: `PF${l.id.slice(-18)}`,
+          })
+        : null;
+
+    return {
+      id: l.id,
+      category: l.category,
+      description: l.description,
+      amount,
+      referenceMonth: l.referenceMonth,
+      status: l.status,
+      dogName: l.dog?.name ?? null,
+      paidAt: l.paidAt ? l.paidAt.toISOString() : null,
+      createdAt: l.createdAt.toISOString(),
+      itemsBreakdown,
+      paymentProofStatus: l.paymentProofStatus ?? "NONE",
+      paymentProofUploadedAt: l.paymentProofUploadedAt
+        ? l.paymentProofUploadedAt.toISOString()
+        : null,
+      pixCode,
+      pixRecipientName:
+        l.branch.pixRecipientName || ctx.tenant?.name || l.branch.name,
+      pixCity: l.branch.pixCity || "SAO PAULO",
+    };
+  });
 
   const announcements: TutorAnnouncementItem[] = rawAnnouncements.map((a) => ({
     id: a.id,

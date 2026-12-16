@@ -884,6 +884,7 @@ export async function closeStaleDaycareAttendanceAction(
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/checkout");
   revalidatePath("/dashboard/presenca");
+  revalidatePath("/tutor");
 
   return {
     ok: true,

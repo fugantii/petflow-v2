@@ -77,6 +77,10 @@ export interface BranchItem {
   mealAdminAlertMinutes: number;
   maxDaycareCapacity: number;
   maxHotelCapacity: number;
+  pixKey?: string | null;
+  pixKeyType?: string | null;
+  pixRecipientName?: string | null;
+  pixCity?: string | null;
 }
 
 interface TeamBranchClientProps {

@@ -209,6 +209,10 @@ async function main() {
       dinnerTime: "18:00",
       maxDaycareCapacity: 35,
       maxHotelCapacity: 18,
+      pixKey: "financeiro@happydog-homolog.com.br",
+      pixKeyType: "EMAIL",
+      pixRecipientName: "HAPPYDOG CRECHE",
+      pixCity: "SAO PAULO",
     },
   });
 
@@ -231,6 +235,10 @@ async function main() {
       dinnerTime: "18:00",
       maxDaycareCapacity: 25,
       maxHotelCapacity: 12,
+      pixKey: "financeiro@happydog-homolog.com.br",
+      pixKeyType: "EMAIL",
+      pixRecipientName: "HAPPYDOG CRECHE",
+      pixCity: "SAO PAULO",
     },
   });
 

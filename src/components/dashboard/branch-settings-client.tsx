@@ -11,6 +11,7 @@ import {
   Crosshair,
   ExternalLink,
   MapPin,
+  QrCode,
   Save,
   Utensils,
 } from "lucide-react";
@@ -100,6 +101,12 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
   const [mealAdminAlertMinutes, setMealAdminAlertMinutes] = useState(
     String(branch.mealAdminAlertMinutes)
   );
+  const [pixKeyType, setPixKeyType] = useState(branch.pixKeyType ?? "EMAIL");
+  const [pixKey, setPixKey] = useState(branch.pixKey ?? "");
+  const [pixRecipientName, setPixRecipientName] = useState(
+    branch.pixRecipientName ?? ""
+  );
+  const [pixCity, setPixCity] = useState(branch.pixCity ?? "SAO PAULO");
 
   function handleUseCurrentLocation() {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -210,6 +217,16 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
         dinnerTime,
         medicationAdminAlertMinutes: Number(medicationAdminAlertMinutes),
         mealAdminAlertMinutes: Number(mealAdminAlertMinutes),
+        pixKey: pixKey.trim() || null,
+        pixKeyType: (pixKeyType || null) as
+          | "CNPJ"
+          | "CPF"
+          | "EMAIL"
+          | "PHONE"
+          | "RANDOM"
+          | null,
+        pixRecipientName: pixRecipientName.trim() || null,
+        pixCity: pixCity.trim() || "SAO PAULO",
       });
 
       setFeedback({ type: res.ok ? "success" : "error", text: res.message });
@@ -710,6 +727,82 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
               </a>
             </div>
           ) : null}
+        </div>
+
+        <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-xs">
+          <h3 className="mb-1 flex items-center gap-2 text-base font-semibold text-[#7C4A21]">
+            <QrCode className="h-4 w-4" />
+            Recebimento via Pix (Valor Exato)
+          </h3>
+          <p className="mb-4 text-xs text-[#6D4C41]">
+            Configure a chave Pix da unidade para gerar QR Code e Pix Copia e Cola no valor exato das cobranças no Portal do Tutor (taxa zero).
+          </p>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Tipo de Chave Pix
+              </label>
+              <select
+                value={pixKeyType}
+                onChange={(e) => setPixKeyType(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              >
+                <option value="CNPJ">CNPJ</option>
+                <option value="CPF">CPF</option>
+                <option value="EMAIL">E-mail</option>
+                <option value="PHONE">Telefone</option>
+                <option value="RANDOM">Chave Aleatória (EVP)</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Chave Pix
+              </label>
+              <input
+                value={pixKey}
+                onChange={(e) => setPixKey(e.target.value)}
+                placeholder="Ex: financeiro@suacreche.com.br ou CNPJ"
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Nome do Recebedor (sem acentos, até 25 caracteres)
+              </label>
+              <input
+                value={pixRecipientName}
+                maxLength={25}
+                onChange={(e) =>
+                  setPixRecipientName(
+                    e.target.value
+                      .normalize("NFD")
+                      .replace(/[\u0300-\u036f]/g, "")
+                  )
+                }
+                placeholder="Ex: HAPPYDOG CRECHE"
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Cidade (sem acentos, até 15 caracteres)
+              </label>
+              <input
+                value={pixCity}
+                maxLength={15}
+                onChange={(e) =>
+                  setPixCity(
+                    e.target.value
+                      .normalize("NFD")
+                      .replace(/[\u0300-\u036f]/g, "")
+                  )
+                }
+                placeholder="SAO PAULO"
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+          </div>
         </div>
 
         <div className="flex justify-end">

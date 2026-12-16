@@ -11,6 +11,7 @@ import {
   CreditCard,
   Download,
   Edit3,
+  Eye,
   FileSpreadsheet,
   Plus,
   Printer,
@@ -18,6 +19,7 @@ import {
   Sparkles,
   Wallet,
   X,
+  XCircle,
 } from "lucide-react";
 import type {
   ExpenseStatus,
@@ -28,10 +30,14 @@ import {
   createManualLedgerAction,
   generateMonthlyLedgersAction,
   markExpensePaidAction,
+  rejectLedgerProofAction,
   saveExpenseAction,
   updateLedgerStatusAction,
 } from "@/app/actions/finance-actions";
+import { ChargeDetailsAccordion } from "@/components/finance/ChargeDetailsAccordion";
 import { formatDateBR, getSaoPauloTodayDateString } from "@/lib/date";
+import type { ChargeBreakdownItem } from "@/lib/finance-breakdown";
+import type { MonthlyBillingPreviewResult } from "@/lib/monthly-billing";
 import {
   formatCurrencyBRL,
   formatDecimalCsvBR,
@@ -51,6 +57,10 @@ export interface FinanceLedgerItem {
   status: LedgerStatus;
   paidAt: string | null;
   createdAt: string;
+  itemsBreakdown: ChargeBreakdownItem[];
+  hasPaymentProof: boolean;
+  paymentProofStatus: string;
+  paymentProofUploadedAt: string | null;
 }
 
 export interface FinanceExpenseItem {
@@ -166,6 +176,29 @@ export function FinanceClient({
 
   // Modal Novo Lançamento Manual
   const [manualModalOpen, setManualModalOpen] = useState(false);
+
+  // Fluxo de Validação Prévia de Mensalidades
+  const [confirmMonthlyStepOpen, setConfirmMonthlyStepOpen] = useState(false);
+  const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewData, setPreviewData] =
+    useState<MonthlyBillingPreviewResult | null>(null);
+  const [selectedPreviewTutorIds, setSelectedPreviewTutorIds] = useState<
+    string[]
+  >([]);
+
+  // Modal Visualizar Comprovante
+  const [proofModalOpen, setProofModalOpen] = useState(false);
+  const [proofLoading, setProofLoading] = useState(false);
+  const [proofData, setProofData] = useState<{
+    id: string;
+    tutorName: string;
+    description: string;
+    amount: number;
+    paymentProofUrl: string;
+    paymentProofUploadedAt: string | null;
+    paymentProofStatus: string;
+  } | null>(null);
   const [manualTutorId, setManualTutorId] = useState(
     tutorOptions[0]?.id ?? ""
   );
@@ -314,12 +347,129 @@ export function FinanceClient({
     router.push(`/dashboard/financeiro?month=${nextMonth}`);
   }
 
-  function handleGenerateMonthlies() {
+  function handleGenerateMonthliesDirect() {
+    setConfirmMonthlyStepOpen(false);
     setFeedback(null);
     startTransition(async () => {
       const res = await generateMonthlyLedgersAction(referenceMonth);
       setFeedback({ type: res.ok ? "success" : "error", text: res.message });
       if (res.ok) router.refresh();
+    });
+  }
+
+  async function handleOpenMonthlyPreview() {
+    setConfirmMonthlyStepOpen(false);
+    setPreviewLoading(true);
+    setPreviewModalOpen(true);
+    setPreviewData(null);
+    setFeedback(null);
+
+    try {
+      const res = await fetch("/api/finance/monthly/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ referenceMonth }),
+      });
+      const data = (await res.json()) as MonthlyBillingPreviewResult & {
+        error?: string;
+      };
+      if (!res.ok || data.error) {
+        setPreviewModalOpen(false);
+        setFeedback({
+          type: "error",
+          text: data.error ?? "Não foi possível carregar a pré-visualização.",
+        });
+        return;
+      }
+      setPreviewData(data);
+      setSelectedPreviewTutorIds(data.eligibleTutors.map((t) => t.tutorId));
+    } catch {
+      setPreviewModalOpen(false);
+      setFeedback({
+        type: "error",
+        text: "Erro de conexão ao carregar validação prévia.",
+      });
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  function togglePreviewTutor(tutorId: string) {
+    setSelectedPreviewTutorIds((prev) =>
+      prev.includes(tutorId)
+        ? prev.filter((id) => id !== tutorId)
+        : [...prev, tutorId]
+    );
+  }
+
+  const previewSummary = useMemo(() => {
+    if (!previewData) return { count: 0, total: 0 };
+    const selectedSet = new Set(selectedPreviewTutorIds);
+    const chosen = previewData.eligibleTutors.filter((t) =>
+      selectedSet.has(t.tutorId)
+    );
+    return {
+      count: chosen.length,
+      total: chosen.reduce((acc, t) => acc + t.totalAmount, 0),
+    };
+  }, [previewData, selectedPreviewTutorIds]);
+
+  function handleConfirmValidatedMonthlies() {
+    if (selectedPreviewTutorIds.length === 0) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await generateMonthlyLedgersAction(
+        referenceMonth,
+        selectedPreviewTutorIds
+      );
+      setFeedback({ type: res.ok ? "success" : "error", text: res.message });
+      if (res.ok) {
+        setPreviewModalOpen(false);
+        setPreviewData(null);
+        router.refresh();
+      }
+    });
+  }
+
+  async function handleOpenProofModal(entryId: string) {
+    setProofModalOpen(true);
+    setProofLoading(true);
+    setProofData(null);
+    try {
+      const res = await fetch(`/api/finance/invoices/${entryId}/proof`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setProofModalOpen(false);
+        setFeedback({
+          type: "error",
+          text: data.error ?? "Não foi possível carregar o comprovante.",
+        });
+        return;
+      }
+      setProofData(data);
+    } catch {
+      setProofModalOpen(false);
+      setFeedback({
+        type: "error",
+        text: "Erro de conexão ao carregar o comprovante.",
+      });
+    } finally {
+      setProofLoading(false);
+    }
+  }
+
+  function handleRejectProof(entryId: string) {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await rejectLedgerProofAction(entryId);
+      setFeedback({ type: res.ok ? "success" : "error", text: res.message });
+      if (res.ok) {
+        setProofModalOpen(false);
+        setProofData(null);
+        router.refresh();
+      }
     });
   }
 
@@ -625,7 +775,7 @@ export function FinanceClient({
               <button
                 type="button"
                 disabled={isPending}
-                onClick={handleGenerateMonthlies}
+                onClick={() => setConfirmMonthlyStepOpen(true)}
                 className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#7C4A21] bg-[#FAF6F0] px-4 py-2 text-xs font-semibold text-[#7C4A21] transition hover:bg-[#EFE6DA] disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4" />
@@ -690,20 +840,52 @@ export function FinanceClient({
                                 Pago em {formatDateBR(entry.paidAt)}
                               </p>
                             ) : null}
+                            <div className="mt-2">
+                              <ChargeDetailsAccordion
+                                items={entry.itemsBreakdown}
+                                totalAmount={entry.amount}
+                                compact
+                              />
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-right font-bold text-[#3E2723]">
                             {formatCurrencyBRL(entry.amount)}
                           </td>
                           <td className="px-4 py-3">
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${badge.className}`}
-                            >
-                              {badge.label}
-                            </span>
+                            <div className="flex flex-col items-start gap-1">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${badge.className}`}
+                              >
+                                {badge.label}
+                              </span>
+                              {entry.hasPaymentProof &&
+                              entry.paymentProofStatus === "PENDING_REVIEW" ? (
+                                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-900">
+                                  Comprovante anexado
+                                </span>
+                              ) : entry.paymentProofStatus === "REJECTED" ? (
+                                <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">
+                                  Comprovante recusado
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-right">
                             {entry.status === "OPEN" ? (
-                              <div className="flex justify-end gap-1.5">
+                              <div className="flex flex-wrap justify-end gap-1.5">
+                                {entry.hasPaymentProof ? (
+                                  <button
+                                    type="button"
+                                    disabled={isPending}
+                                    onClick={() =>
+                                      void handleOpenProofModal(entry.id)
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-900 hover:bg-sky-100 disabled:opacity-50"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    Ver comprovante
+                                  </button>
+                                ) : null}
                                 <button
                                   type="button"
                                   disabled={isPending}
@@ -713,7 +895,9 @@ export function FinanceClient({
                                   className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" />
-                                  Dar Baixa (Pago)
+                                  {entry.paymentProofStatus === "PENDING_REVIEW"
+                                    ? "Confirmar Pagamento"
+                                    : "Dar Baixa (Pago)"}
                                 </button>
                                 <button
                                   type="button"
@@ -727,6 +911,17 @@ export function FinanceClient({
                                   Isentar
                                 </button>
                               </div>
+                            ) : entry.hasPaymentProof ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleOpenProofModal(entry.id)
+                                }
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DFD2C0] bg-white px-2.5 py-1 text-xs font-semibold text-[#6D4C41] hover:bg-[#FAF6F0]"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                                Ver comprovante
+                              </button>
                             ) : (
                               <span className="text-xs text-[#8D6E63]">—</span>
                             )}
@@ -1370,6 +1565,305 @@ export function FinanceClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      ) : null}
+      {/* ================================================================== */}
+      {/* MODAL ETAPA 1: PERGUNTA DE VALIDAÇÃO PRÉVIA DE MENSALIDADES        */}
+      {/* ================================================================== */}
+      {confirmMonthlyStepOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs print:hidden">
+          <div className="w-full max-w-md rounded-2xl border border-[#E6D9C8] bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase text-[#7C4A21]">
+                  Competência {formatReferenceMonthLabel(referenceMonth)}
+                </p>
+                <h3 className="mt-1 text-base font-bold text-[#3E2723]">
+                  Você quer validar antes de gerar as cobranças?
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmMonthlyStepOpen(false)}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white p-1.5 text-[#3E2723]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-[#6D4C41]">
+              Na validação prévia você confere os valores, descontos de irmãos e pode desmarcar algum tutor antes de gravar no financeiro.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmMonthlyStepOpen(false)}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-4 py-2 text-xs font-semibold text-[#6D4C41] hover:bg-[#FAF6F0]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={handleGenerateMonthliesDirect}
+                className="cursor-pointer rounded-xl border border-[#7C4A21] bg-[#FAF6F0] px-4 py-2 text-xs font-semibold text-[#7C4A21] hover:bg-[#EFE6DA] disabled:opacity-50"
+              >
+                Não, gerar direto
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleOpenMonthlyPreview()}
+                className="cursor-pointer rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-bold text-white hover:bg-[#653B19]"
+              >
+                Sim, validar antes
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ================================================================== */}
+      {/* MODAL ETAPA 2: VALIDAÇÃO PRÉVIA DAS MENSALIDADES EM ABERTO         */}
+      {/* ================================================================== */}
+      {previewModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs print:hidden">
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#E6D9C8] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#EFE6DA] bg-[#FAF6F0] px-5 py-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase text-[#7C4A21]">
+                  Conferência Prévia • {formatReferenceMonthLabel(referenceMonth)}
+                </p>
+                <h3 className="text-base font-bold text-[#3E2723]">
+                  Validação das Mensalidades em Aberto
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewModalOpen(false)}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white p-1.5 text-[#3E2723]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+              {previewLoading ? (
+                <div className="py-12 text-center text-sm text-[#6D4C41]">
+                  Calculando mensalidades elegíveis da filial...
+                </div>
+              ) : previewData ? (
+                <>
+                  {previewData.eligibleTutors.length === 0 ? (
+                    <div className="rounded-xl border border-[#E8DDD0] bg-[#FAF6F0] p-5 text-center text-sm text-[#6D4C41]">
+                      Nenhuma mensalidade pendente de geração encontrada para{" "}
+                      {formatReferenceMonthLabel(referenceMonth)}.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {previewData.eligibleTutors.map((item) => {
+                        const checked = selectedPreviewTutorIds.includes(
+                          item.tutorId
+                        );
+                        return (
+                          <div
+                            key={item.tutorId}
+                            className={`space-y-2.5 rounded-xl border p-4 transition ${
+                              checked
+                                ? "border-[#7C4A21] bg-white"
+                                : "border-[#E8DDD0] bg-[#FAF6F0]/50 opacity-75"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="flex cursor-pointer items-center gap-2.5">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    togglePreviewTutor(item.tutorId)
+                                  }
+                                  className="h-4 w-4 accent-[#7C4A21]"
+                                />
+                                <div>
+                                  <p className="text-sm font-bold text-[#3E2723]">
+                                    {item.tutorName}
+                                  </p>
+                                  <p className="text-xs text-[#6D4C41]">
+                                    {item.dogsCount} cão(ães):{" "}
+                                    {item.dogNames.join(", ") || "—"}
+                                  </p>
+                                </div>
+                              </label>
+                              <span className="text-base font-bold text-[#7C4A21]">
+                                {item.exemptFromServiceFees
+                                  ? "Isento (R$ 0,00)"
+                                  : formatCurrencyBRL(item.totalAmount)}
+                              </span>
+                            </div>
+
+                            <ChargeDetailsAccordion
+                              items={item.itemsBreakdown}
+                              totalAmount={item.totalAmount}
+                              compact
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {previewData.alreadyGeneratedTutors.length > 0 ? (
+                    <div className="rounded-xl border border-[#E8DDD0] bg-[#FAF6F0] p-4">
+                      <p className="text-xs font-bold uppercase text-[#6D4C41]">
+                        Já geradas anteriormente (
+                        {previewData.alreadyGeneratedTutors.length})
+                      </p>
+                      <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                        {previewData.alreadyGeneratedTutors.map((prev) => (
+                          <div
+                            key={prev.tutorId}
+                            className="flex items-center justify-between rounded-lg bg-white px-3 py-1.5 text-xs text-[#6D4C41]"
+                          >
+                            <span className="truncate font-medium text-[#3E2723]">
+                              {prev.tutorName}
+                            </span>
+                            <span className="shrink-0 font-semibold">
+                              {formatCurrencyBRL(prev.amount)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE6DA] bg-[#FAF6F0] px-5 py-4">
+              <p className="text-xs font-semibold text-[#3E2723]">
+                {previewSummary.count} cobranças selecionadas • Total:{" "}
+                <span className="text-sm font-bold text-[#7C4A21]">
+                  {formatCurrencyBRL(previewSummary.total)}
+                </span>
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewModalOpen(false)}
+                  className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-4 py-2 text-xs font-semibold text-[#3E2723]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    isPending ||
+                    previewLoading ||
+                    previewSummary.count === 0
+                  }
+                  onClick={handleConfirmValidatedMonthlies}
+                  className="cursor-pointer rounded-xl bg-[#7C4A21] px-5 py-2 text-xs font-bold text-white hover:bg-[#653B19] disabled:opacity-50"
+                >
+                  {isPending
+                    ? "Gerando..."
+                    : `Validado — Gerar Cobranças (${previewSummary.count})`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ================================================================== */}
+      {/* MODAL VISUALIZAR & CONFERIR COMPROVANTE DE PAGAMENTO               */}
+      {/* ================================================================== */}
+      {proofModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs print:hidden">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E6D9C8] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#EFE6DA] bg-[#FAF6F0] px-5 py-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase text-[#7C4A21]">
+                  Conferência de Comprovante Pix
+                </p>
+                <h3 className="text-base font-bold text-[#3E2723]">
+                  {proofData
+                    ? `${proofData.tutorName} • ${formatCurrencyBRL(proofData.amount)}`
+                    : "Carregando comprovante..."}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setProofModalOpen(false);
+                  setProofData(null);
+                }}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white p-1.5 text-[#3E2723]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              {proofLoading ? (
+                <div className="py-12 text-center text-sm text-[#6D4C41]">
+                  Carregando arquivo do comprovante...
+                </div>
+              ) : proofData ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-[#6D4C41]">
+                    {proofData.description}
+                    {proofData.paymentProofUploadedAt
+                      ? ` • Enviado em ${formatDateBR(proofData.paymentProofUploadedAt)}`
+                      : ""}
+                  </p>
+                  {proofData.paymentProofUrl.startsWith(
+                    "data:application/pdf"
+                  ) ? (
+                    <iframe
+                      src={proofData.paymentProofUrl}
+                      title="Comprovante PDF"
+                      className="h-[55vh] w-full rounded-xl border border-[#E6D9C8]"
+                    />
+                  ) : (
+                    <div className="overflow-hidden rounded-xl border border-[#E6D9C8] bg-[#FAF6F0] p-2">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={proofData.paymentProofUrl}
+                        alt="Comprovante de pagamento"
+                        className="mx-auto max-h-[55vh] w-auto rounded-lg object-contain"
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            {proofData && proofData.paymentProofStatus !== "APPROVED" ? (
+              <div className="flex flex-wrap justify-end gap-2 border-t border-[#EFE6DA] bg-[#FAF6F0] px-5 py-4">
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => handleRejectProof(proofData.id)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  <XCircle className="h-4 w-4" />
+                  Recusar Comprovante
+                </button>
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    const id = proofData.id;
+                    setProofModalOpen(false);
+                    setProofData(null);
+                    handleLedgerStatus(id, "PAID");
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Confirmar Pagamento
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}

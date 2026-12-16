@@ -135,6 +135,13 @@ const saveBranchSchema = z.object({
     .number()
     .int()
     .min(5, "Alerta de refeição deve ser de no mínimo 5 minutos."),
+  pixKey: z.string().trim().max(120).optional().nullable(),
+  pixKeyType: z
+    .enum(["CNPJ", "CPF", "EMAIL", "PHONE", "RANDOM", ""])
+    .optional()
+    .nullable(),
+  pixRecipientName: z.string().trim().max(25).optional().nullable(),
+  pixCity: z.string().trim().max(15).optional().nullable(),
 });
 
 export async function saveTeamMemberAction(
@@ -484,6 +491,32 @@ export async function saveBranchAction(
       dinnerTime: data.dinnerTime,
       medicationAdminAlertMinutes: data.medicationAdminAlertMinutes,
       mealAdminAlertMinutes: data.mealAdminAlertMinutes,
+      ...(data.pixKey !== undefined
+        ? { pixKey: data.pixKey?.trim() || null }
+        : {}),
+      ...(data.pixKeyType !== undefined
+        ? { pixKeyType: data.pixKeyType || null }
+        : {}),
+      ...(data.pixRecipientName !== undefined
+        ? {
+            pixRecipientName:
+              data.pixRecipientName
+                ?.normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .trim()
+                .slice(0, 25) || null,
+          }
+        : {}),
+      ...(data.pixCity !== undefined
+        ? {
+            pixCity:
+              data.pixCity
+                ?.normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .trim()
+                .slice(0, 15) || "SAO PAULO",
+          }
+        : {}),
     },
   });
 
