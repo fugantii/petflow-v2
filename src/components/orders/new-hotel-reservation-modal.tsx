@@ -9,7 +9,12 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { getSaoPauloTodayDateString, toSaoPauloDateString } from "@/lib/date";
+import {
+  formatShortDateBR,
+  getSaoPauloTodayDateString,
+  toSaoPauloDateString,
+} from "@/lib/date";
+import { calculateHotelStayBilling } from "@/lib/hotel-pricing";
 
 export interface HotelTutorOption {
   id: string;
@@ -32,6 +37,8 @@ interface NewHotelReservationModalProps {
   tutorOptions: HotelTutorOption[];
   activeHotelRanges: HotelOccupancyRange[];
   defaultHotelDailyRate: number;
+  hotelExtraHourRate?: number;
+  hotelExtraHourToleranceMinutes?: number;
   maxHotelCapacity: number;
 }
 
@@ -55,6 +62,8 @@ export function NewHotelReservationModal({
   tutorOptions,
   activeHotelRanges,
   defaultHotelDailyRate,
+  hotelExtraHourRate = 25,
+  hotelExtraHourToleranceMinutes = 15,
   maxHotelCapacity,
 }: NewHotelReservationModalProps) {
   const todaySP = getSaoPauloTodayDateString();
@@ -69,6 +78,10 @@ export function NewHotelReservationModal({
   const [checkOutDate, setCheckOutDate] = useState(() =>
     addDaysToDateString(todaySP, 1)
   );
+  const [expectedCheckInTime, setExpectedCheckInTime] = useState("09:00");
+  const [expectedCheckOutTime, setExpectedCheckOutTime] = useState("09:00");
+  const [checkOutTimeManuallyEdited, setCheckOutTimeManuallyEdited] =
+    useState(false);
   const [dailyRateInput, setDailyRateInput] = useState(() =>
     tutorOptions[0]?.exemptFromServiceFees
       ? "0.00"
@@ -116,12 +129,33 @@ export function NewHotelReservationModal({
     );
   }
 
-  const nightsCount = useMemo(() => {
-    if (!checkInDate || !checkOutDate || checkOutDate < checkInDate) return 1;
-    const start = new Date(`${checkInDate}T09:00:00-03:00`).getTime();
-    const end = new Date(`${checkOutDate}T18:00:00-03:00`).getTime();
-    return Math.max(1, Math.ceil((end - start) / (1000 * 60 * 60 * 24)));
-  }, [checkInDate, checkOutDate]);
+  const effectiveRate = selectedTutor?.exemptFromServiceFees
+    ? 0
+    : Math.max(0, Number(dailyRateInput) || 0);
+  const effectiveExtraHourRate = selectedTutor?.exemptFromServiceFees
+    ? 0
+    : hotelExtraHourRate;
+
+  const billingPreview = useMemo(() => {
+    if (!checkInDate || !checkOutDate) return null;
+    return calculateHotelStayBilling({
+      checkInDate,
+      checkInTime: expectedCheckInTime,
+      checkOutDate,
+      checkOutTime: expectedCheckOutTime,
+      dailyRate: effectiveRate,
+      extraHourRate: effectiveExtraHourRate,
+      toleranceMinutes: hotelExtraHourToleranceMinutes,
+    });
+  }, [
+    checkInDate,
+    expectedCheckInTime,
+    checkOutDate,
+    expectedCheckOutTime,
+    effectiveRate,
+    effectiveExtraHourRate,
+    hotelExtraHourToleranceMinutes,
+  ]);
 
   const occupancyInPeriod = useMemo(() => {
     if (!checkInDate || !checkOutDate || checkOutDate < checkInDate) return 0;
@@ -136,11 +170,9 @@ export function NewHotelReservationModal({
     return occupiedDogs.size;
   }, [activeHotelRanges, checkInDate, checkOutDate]);
 
-  const effectiveRate = selectedTutor?.exemptFromServiceFees
-    ? 0
-    : Math.max(0, Number(dailyRateInput) || 0);
-  const estimatedTotal =
-    effectiveRate * nightsCount * Math.max(1, selectedDogIds.length);
+  const dogCount = Math.max(1, selectedDogIds.length);
+  const perDogTotal = billingPreview && billingPreview.ok ? billingPreview.grandTotal : 0;
+  const estimatedTotal = perDogTotal * dogCount;
   const projectedOccupancy = occupancyInPeriod + selectedDogIds.length;
   const overCapacity = projectedOccupancy > maxHotelCapacity;
 
@@ -161,6 +193,15 @@ export function NewHotelReservationModal({
       return;
     }
 
+    if (!billingPreview || !billingPreview.ok) {
+      setError(
+        billingPreview && !billingPreview.ok
+          ? billingPreview.error
+          : "Informe datas e horários válidos."
+      );
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
 
@@ -173,6 +214,8 @@ export function NewHotelReservationModal({
           dogIds: selectedDogIds,
           checkInDate,
           checkOutDate,
+          expectedCheckInTime,
+          expectedCheckOutTime,
           dailyRate: effectiveRate,
           notes: notes.trim() || undefined,
         }),
@@ -314,66 +357,143 @@ export function NewHotelReservationModal({
             )}
           </div>
 
-          {/* Datas + Lotação */}
+          {/* Datas e Horários Previstos */}
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#7C4A21]">
-                Check-in
-              </label>
-              <input
-                type="date"
-                value={checkInDate}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setCheckInDate(val);
-                  if (checkOutDate < val) {
-                    setCheckOutDate(val);
-                  }
-                }}
-                required
-                className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-              />
+            <div className="space-y-2 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0]/50 p-3">
+              <p className="text-xs font-bold uppercase tracking-wide text-[#7C4A21]">
+                Entrada Prevista (Check-in)
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#6D4C41]">
+                    Data
+                  </label>
+                  <input
+                    type="date"
+                    value={checkInDate}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCheckInDate(val);
+                      if (checkOutDate < val) {
+                        setCheckOutDate(val);
+                      }
+                    }}
+                    required
+                    className="w-full rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-2 text-sm text-[#3E2723]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#6D4C41]">
+                    Horário
+                  </label>
+                  <input
+                    type="time"
+                    value={expectedCheckInTime}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setExpectedCheckInTime(val);
+                      if (!checkOutTimeManuallyEdited) {
+                        setExpectedCheckOutTime(val);
+                      }
+                    }}
+                    required
+                    className="w-full rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-2 text-sm text-[#3E2723]"
+                  />
+                </div>
+              </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#7C4A21]">
-                Check-out
-              </label>
-              <input
-                type="date"
-                min={checkInDate}
-                value={checkOutDate}
-                onChange={(e) => setCheckOutDate(e.target.value)}
-                required
-                className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-              />
+            <div className="space-y-2 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0]/50 p-3">
+              <p className="text-xs font-bold uppercase tracking-wide text-[#7C4A21]">
+                Saída Prevista (Check-out)
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#6D4C41]">
+                    Data
+                  </label>
+                  <input
+                    type="date"
+                    min={checkInDate}
+                    value={checkOutDate}
+                    onChange={(e) => setCheckOutDate(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-2 text-sm text-[#3E2723]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#6D4C41]">
+                    Horário
+                  </label>
+                  <input
+                    type="time"
+                    value={expectedCheckOutTime}
+                    onChange={(e) => {
+                      setCheckOutTimeManuallyEdited(true);
+                      setExpectedCheckOutTime(e.target.value);
+                    }}
+                    required
+                    className="w-full rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-2 text-sm text-[#3E2723]"
+                  />
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Resumo de Diárias & Lotação */}
-          <div
-            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
-              overCapacity
-                ? "border-amber-300 bg-amber-50 text-amber-900"
-                : "border-[#E6D9C8] bg-[#FAF6F0] text-[#5D4037]"
-            }`}
-          >
-            <span className="inline-flex items-center gap-1.5 font-semibold">
-              <Calendar className="h-4 w-4 text-[#7C4A21]" />
-              Duração: {nightsCount} diária{nightsCount === 1 ? "" : "s"}
-            </span>
-            <span className="font-semibold">
-              Lotação prevista no período: {projectedOccupancy} /{" "}
-              {maxHotelCapacity} vagas
-              {overCapacity ? " (acima da capacidade padrão!)" : ""}
-            </span>
-          </div>
+          {/* Simulação Ao Vivo & Lotação */}
+          {billingPreview && billingPreview.ok ? (
+            <div className="space-y-2 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] p-4 text-xs text-[#3E2723]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#7C4A21]">
+                  <Calendar className="h-4 w-4" />
+                  {formatShortDateBR(checkInDate)} às {expectedCheckInTime} →{" "}
+                  {formatShortDateBR(checkOutDate)} às {expectedCheckOutTime} (
+                  {billingPreview.formattedDuration})
+                </span>
+                <span
+                  className={`font-semibold ${
+                    overCapacity ? "text-amber-800" : "text-[#6D4C41]"
+                  }`}
+                >
+                  Lotação prevista: {projectedOccupancy} / {maxHotelCapacity}{" "}
+                  vagas{overCapacity ? " (acima da capacidade!)" : ""}
+                </span>
+              </div>
+
+              <p className="text-sm font-semibold text-[#3E2723]">
+                {billingPreview.days} diária
+                {billingPreview.days === 1 ? "" : "s"} (
+                {formatCurrencyBR(billingPreview.daysTotal)})
+                {billingPreview.extraHours > 0
+                  ? ` + ${billingPreview.extraHours}h adiciona${
+                      billingPreview.extraHours === 1 ? "l" : "is"
+                    } (${formatCurrencyBR(billingPreview.extraHoursTotal)})`
+                  : ""}{" "}
+                ={" "}
+                <span className="text-[#7C4A21]">
+                  {formatCurrencyBR(billingPreview.grandTotal)}
+                </span>
+                {dogCount > 1 ? ` por cão • Total (${dogCount} cães): ${formatCurrencyBR(estimatedTotal)}` : ""}
+              </p>
+
+              {billingPreview.dailyCapApplied ? (
+                <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+                  Teto de diária aplicado (mais econômico que cobrar horas
+                  avulsas).
+                </p>
+              ) : null}
+            </div>
+          ) : billingPreview && !billingPreview.ok ? (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-800">
+              {billingPreview.error}
+            </div>
+          ) : null}
 
           {/* Valor da Diária & Total */}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 flex items-center justify-between text-xs font-bold uppercase tracking-wide text-[#7C4A21]">
-                <span>Valor da Diária (R$)</span>
+                <span>Valor da Diária 24h (R$)</span>
                 {selectedTutor?.exemptFromServiceFees ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF8E6] px-2 py-0.5 text-[10px] font-semibold text-[#8A5A00]">
                     <ShieldCheck className="h-3 w-3" />
@@ -394,13 +514,18 @@ export function NewHotelReservationModal({
                 onChange={(e) => setDailyRateInput(e.target.value)}
                 className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm font-semibold text-[#3E2723] disabled:opacity-60"
               />
+              <p className="mt-1 text-[11px] text-[#6D4C41]">
+                Hora extra da unidade: {formatCurrencyBR(effectiveExtraHourRate)}/h (tolerância {hotelExtraHourToleranceMinutes} min)
+              </p>
             </div>
 
             <div className="flex flex-col justify-end rounded-xl border border-[#E6D9C8] bg-[#FAF6F0] px-4 py-2.5">
               <span className="text-[11px] font-semibold uppercase text-[#6D4C41]">
-                Total Estimado ({Math.max(1, selectedDogIds.length)} cão
-                {selectedDogIds.length === 1 ? "" : "s"} × {nightsCount} diária
-                {nightsCount === 1 ? "" : "s"})
+                Total Estimado ({dogCount} cão{dogCount === 1 ? "" : "s"} •{" "}
+                {billingPreview && billingPreview.ok
+                  ? billingPreview.summaryLabel
+                  : "—"}
+                )
               </span>
               <span className="text-lg font-bold text-[#7C4A21]">
                 {formatCurrencyBR(estimatedTotal)}

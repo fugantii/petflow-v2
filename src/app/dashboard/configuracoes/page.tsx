@@ -42,6 +42,8 @@ export default async function ConfiguracoesPage() {
     price5xWeek: Number(rawBranch.price5xWeek),
     extraDayPrice: Number(rawBranch.extraDayPrice),
     defaultHotelDailyRate: Number(rawBranch.defaultHotelDailyRate),
+    hotelExtraHourRate: rawBranch.hotelExtraHourRate,
+    hotelExtraHourToleranceMinutes: rawBranch.hotelExtraHourToleranceMinutes,
     siblingDiscountPercent: Number(rawBranch.siblingDiscountPercent),
     breakfastTime: rawBranch.breakfastTime,
     lunchTime: rawBranch.lunchTime,

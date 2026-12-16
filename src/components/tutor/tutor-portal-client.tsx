@@ -64,7 +64,16 @@ import {
   STOOL_STATUS_LABELS,
   WEEKDAY_OPTIONS,
 } from "@/lib/constants";
-import { formatDateBR, formatTimeSP, toSaoPauloDateString } from "@/lib/date";
+import {
+  formatDateBR,
+  formatShortDateBR,
+  formatTimeSP,
+  toSaoPauloDateString,
+} from "@/lib/date";
+import {
+  calculateHotelStayBilling,
+  formatHotelStaySummaryLabel,
+} from "@/lib/hotel-pricing";
 import { sanitizeContractHtml } from "@/lib/html-security";
 import {
   formatCurrencyBRL,
@@ -89,6 +98,9 @@ export interface TutorDogCardData {
   branchLatitude: number | null;
   branchLongitude: number | null;
   branchGeofenceRadiusMeters: number;
+  branchHotelDailyRate?: number;
+  branchHotelExtraHourRate?: number;
+  branchHotelExtraHourToleranceMinutes?: number;
   todayStatus: "HOTEL" | "DAYCARE" | "CHECKED_OUT" | "HOME";
   checkedOutAt: string | null;
   todayDiary: {
@@ -135,7 +147,13 @@ export interface TutorHotelOrderSummary {
   dogName: string;
   checkInDate: string;
   checkOutDate: string;
+  expectedCheckInTime: string;
+  expectedCheckOutTime: string;
+  estimatedDays: number;
+  estimatedExtraHours: number;
   dailyRate: number;
+  extraHourRate: number;
+  dailyCapApplied: boolean;
   status: HotelReservationStatus;
   notes: string | null;
 }
@@ -512,7 +530,14 @@ export function TutorPortalClient({
     dogs.map((d) => d.id)
   );
   const [hotelCheckIn, setHotelCheckIn] = useState(todaySP);
-  const [hotelCheckOut, setHotelCheckOut] = useState(todaySP);
+  const [hotelCheckOut, setHotelCheckOut] = useState(() => {
+    const d = new Date(`${todaySP}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [hotelCheckInTime, setHotelCheckInTime] = useState("09:00");
+  const [hotelCheckOutTime, setHotelCheckOutTime] = useState("09:00");
+  const [hotelCheckOutTimeEdited, setHotelCheckOutTimeEdited] = useState(false);
   const [hotelNotes, setHotelNotes] = useState("");
 
   // Contratos & Assinatura Digital com IP
@@ -878,14 +903,57 @@ export function TutorPortalClient({
     });
   }
 
+  const selectedHotelDogs = useMemo(
+    () => dogs.filter((d) => hotelDogIds.includes(d.id)),
+    [dogs, hotelDogIds]
+  );
+
+  const tutorHotelBillingPreview = useMemo(() => {
+    if (!hotelCheckIn || !hotelCheckOut || selectedHotelDogs.length === 0) {
+      return null;
+    }
+    const primaryDog = selectedHotelDogs[0];
+    const dailyRate = hasExemptBenefit
+      ? 0
+      : (primaryDog.branchHotelDailyRate ?? 140);
+    const extraHourRate = hasExemptBenefit
+      ? 0
+      : (primaryDog.branchHotelExtraHourRate ?? 25);
+    const toleranceMinutes =
+      primaryDog.branchHotelExtraHourToleranceMinutes ?? 15;
+
+    return calculateHotelStayBilling({
+      checkInDate: hotelCheckIn,
+      checkInTime: hotelCheckInTime,
+      checkOutDate: hotelCheckOut,
+      checkOutTime: hotelCheckOutTime,
+      dailyRate,
+      extraHourRate,
+      toleranceMinutes,
+    });
+  }, [
+    hotelCheckIn,
+    hotelCheckInTime,
+    hotelCheckOut,
+    hotelCheckOutTime,
+    selectedHotelDogs,
+    hasExemptBenefit,
+  ]);
+
   function handleRequestHotel(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
+    if (tutorHotelBillingPreview && !tutorHotelBillingPreview.ok) {
+      setFeedback({ type: "error", text: tutorHotelBillingPreview.error });
+      return;
+    }
     startTransition(async () => {
       const res = await requestHotelFromTutorAction({
         dogIds: hotelDogIds,
         checkInDate: hotelCheckIn,
         checkOutDate: hotelCheckOut,
+        expectedCheckInTime: hotelCheckInTime,
+        expectedCheckOutTime: hotelCheckOutTime,
         notes: hotelNotes,
       });
       setFeedback({ type: res.ok ? "success" : "error", text: res.message });
@@ -1617,38 +1685,128 @@ export function TutorPortalClient({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                    Data de Entrada *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    min={todaySP}
-                    value={hotelCheckIn}
-                    onChange={(e) => {
-                      setHotelCheckIn(e.target.value);
-                      if (hotelCheckOut < e.target.value) {
-                        setHotelCheckOut(e.target.value);
-                      }
-                    }}
-                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-                  />
+                <div className="space-y-2 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0]/60 p-2.5">
+                  <p className="text-[11px] font-bold uppercase text-[#7C4A21]">
+                    Entrada Prevista
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#6D4C41]">
+                        Data *
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        min={todaySP}
+                        value={hotelCheckIn}
+                        onChange={(e) => {
+                          setHotelCheckIn(e.target.value);
+                          if (hotelCheckOut < e.target.value) {
+                            setHotelCheckOut(e.target.value);
+                          }
+                        }}
+                        className="w-full rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-2 text-sm text-[#3E2723]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#6D4C41]">
+                        Horário *
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={hotelCheckInTime}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setHotelCheckInTime(val);
+                          if (!hotelCheckOutTimeEdited) {
+                            setHotelCheckOutTime(val);
+                          }
+                        }}
+                        className="w-full rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-2 text-sm text-[#3E2723]"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                    Data de Saída *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    min={hotelCheckIn || todaySP}
-                    value={hotelCheckOut}
-                    onChange={(e) => setHotelCheckOut(e.target.value)}
-                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-                  />
+
+                <div className="space-y-2 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0]/60 p-2.5">
+                  <p className="text-[11px] font-bold uppercase text-[#7C4A21]">
+                    Saída Prevista
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#6D4C41]">
+                        Data *
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        min={hotelCheckIn || todaySP}
+                        value={hotelCheckOut}
+                        onChange={(e) => setHotelCheckOut(e.target.value)}
+                        className="w-full rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-2 text-sm text-[#3E2723]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#6D4C41]">
+                        Horário *
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={hotelCheckOutTime}
+                        onChange={(e) => {
+                          setHotelCheckOutTimeEdited(true);
+                          setHotelCheckOutTime(e.target.value);
+                        }}
+                        className="w-full rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-2 text-sm text-[#3E2723]"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {tutorHotelBillingPreview && tutorHotelBillingPreview.ok ? (
+                <div className="space-y-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] p-3 text-xs text-[#3E2723]">
+                  <p className="font-bold text-[#7C4A21]">
+                    {formatShortDateBR(hotelCheckIn)} às {hotelCheckInTime} →{" "}
+                    {formatShortDateBR(hotelCheckOut)} às {hotelCheckOutTime} (
+                    {tutorHotelBillingPreview.formattedDuration})
+                  </p>
+                  <p className="font-semibold">
+                    {tutorHotelBillingPreview.days} diária
+                    {tutorHotelBillingPreview.days === 1 ? "" : "s"} (
+                    {formatCurrencyBRL(tutorHotelBillingPreview.daysTotal)})
+                    {tutorHotelBillingPreview.extraHours > 0
+                      ? ` + ${tutorHotelBillingPreview.extraHours}h adiciona${
+                          tutorHotelBillingPreview.extraHours === 1 ? "l" : "is"
+                        } (${formatCurrencyBRL(
+                          tutorHotelBillingPreview.extraHoursTotal
+                        )})`
+                      : ""}{" "}
+                    ={" "}
+                    <strong className="text-[#7C4A21]">
+                      {formatCurrencyBRL(tutorHotelBillingPreview.grandTotal)}
+                    </strong>
+                    {selectedHotelDogs.length > 1
+                      ? ` por cão • Total (${selectedHotelDogs.length} cães): ${formatCurrencyBRL(
+                          tutorHotelBillingPreview.grandTotal *
+                            selectedHotelDogs.length
+                        )}`
+                      : ""}
+                  </p>
+                  {tutorHotelBillingPreview.dailyCapApplied ? (
+                    <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+                      Teto de diária aplicado (mais econômico que cobrar horas
+                      avulsas).
+                    </p>
+                  ) : null}
+                </div>
+              ) : tutorHotelBillingPreview && !tutorHotelBillingPreview.ok ? (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+                  {tutorHotelBillingPreview.error}
+                </div>
+              ) : null}
 
               <div>
                 <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
@@ -1681,25 +1839,45 @@ export function TutorPortalClient({
                 Status dos Pedidos Recentes
               </h3>
               <div className="grid gap-3 md:grid-cols-2">
-                {recentHotelReservations.map((r) => (
-                  <div
-                    key={r.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0] px-3.5 py-2.5 text-xs"
-                  >
-                    <div>
-                      <p className="font-bold text-[#3E2723]">
-                        Hotel • {r.dogName}
-                      </p>
-                      <p className="text-[#6D4C41]">
-                        {formatDateBR(r.checkInDate)} →{" "}
-                        {formatDateBR(r.checkOutDate)}
-                      </p>
+                {recentHotelReservations.map((r) => {
+                  const summaryLabel = formatHotelStaySummaryLabel(
+                    r.estimatedDays,
+                    r.estimatedExtraHours,
+                    r.dailyCapApplied
+                  );
+                  const estimatedTotal = hasExemptBenefit
+                    ? 0
+                    : r.estimatedDays * r.dailyRate +
+                      r.estimatedExtraHours * r.extraHourRate;
+
+                  return (
+                    <div
+                      key={r.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0] px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="font-bold text-[#3E2723]">
+                          Hotel • {r.dogName}
+                        </p>
+                        <p className="text-[#6D4C41]">
+                          Check-in: {formatDateBR(r.checkInDate)} às{" "}
+                          {r.expectedCheckInTime} → Check-out:{" "}
+                          {formatDateBR(r.checkOutDate)} às{" "}
+                          {r.expectedCheckOutTime}
+                        </p>
+                        <p className="font-semibold text-[#7C4A21]">
+                          {summaryLabel} • Estimado:{" "}
+                          {formatCurrencyBRL(estimatedTotal)} (
+                          {formatCurrencyBRL(r.dailyRate)}/dia •{" "}
+                          {formatCurrencyBRL(r.extraHourRate)}/h extra)
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[#7C4A21] border border-[#E6D9C8]">
+                        {HOTEL_RESERVATION_STATUS_LABELS[r.status] ?? r.status}
+                      </span>
                     </div>
-                    <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[#7C4A21] border border-[#E6D9C8]">
-                      {HOTEL_RESERVATION_STATUS_LABELS[r.status] ?? r.status}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {recentBaths.map((b) => (
                   <div

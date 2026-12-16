@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
 import { generateHotelContract } from "@/lib/contracts";
-import { buildSaoPauloDateTime, formatDateBR } from "@/lib/date";
+import { buildSaoPauloDateTime, formatDateBR, normalizeTimeHHMM } from "@/lib/date";
+import { calculateHotelStayBilling } from "@/lib/hotel-pricing";
 import { canManageOperationsAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
@@ -20,6 +21,14 @@ const createHotelReservationSchema = z.object({
   checkOutDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Data de check-out inválida."),
+  expectedCheckInTime: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, "Horário de entrada inválido (HH:mm).")
+    .default("09:00"),
+  expectedCheckOutTime: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, "Horário de saída inválido (HH:mm).")
+    .default("09:00"),
   dailyRate: z.coerce.number().min(0, "Valor da diária inválido.").optional(),
   notes: z.string().trim().max(1000).optional(),
 });
@@ -67,6 +76,10 @@ export async function POST(request: Request) {
     }
 
     const { tutorId, checkInDate, checkOutDate, notes } = parsed.data;
+    const expectedCheckInTime =
+      normalizeTimeHHMM(parsed.data.expectedCheckInTime) ?? "09:00";
+    const expectedCheckOutTime =
+      normalizeTimeHHMM(parsed.data.expectedCheckOutTime) ?? "09:00";
     const uniqueDogIds = Array.from(new Set(parsed.data.dogIds));
 
     if (checkOutDate < checkInDate) {
@@ -87,6 +100,8 @@ export async function POST(request: Request) {
         select: {
           id: true,
           defaultHotelDailyRate: true,
+          hotelExtraHourRate: true,
+          hotelExtraHourToleranceMinutes: true,
           maxHotelCapacity: true,
         },
       }),
@@ -153,8 +168,33 @@ export async function POST(request: Request) {
       );
     }
 
-    const checkInAt = buildSaoPauloDateTime(checkInDate, "09:00");
-    const checkOutAt = buildSaoPauloDateTime(checkOutDate, "18:00");
+    const checkInAt = buildSaoPauloDateTime(checkInDate, expectedCheckInTime);
+    const checkOutAt = buildSaoPauloDateTime(checkOutDate, expectedCheckOutTime);
+
+    const effectiveRate = tutor.exemptFromServiceFees
+      ? 0
+      : typeof parsed.data.dailyRate === "number" &&
+          Number.isFinite(parsed.data.dailyRate)
+        ? parsed.data.dailyRate
+        : Number(branch.defaultHotelDailyRate);
+
+    const effectiveExtraHourRate = tutor.exemptFromServiceFees
+      ? 0
+      : branch.hotelExtraHourRate;
+
+    const billing = calculateHotelStayBilling({
+      checkInDate,
+      checkInTime: expectedCheckInTime,
+      checkOutDate,
+      checkOutTime: expectedCheckOutTime,
+      dailyRate: effectiveRate,
+      extraHourRate: effectiveExtraHourRate,
+      toleranceMinutes: branch.hotelExtraHourToleranceMinutes,
+    });
+
+    if (!billing.ok) {
+      return NextResponse.json({ error: billing.error }, { status: 400 });
+    }
 
     // Verifica conflito de reserva para os mesmos cães no período
     const overlapping = await prisma.hotelReservation.findMany({
@@ -196,13 +236,6 @@ export async function POST(request: Request) {
     const currentOccupancy = occupiedDogIds.size;
     const afterOccupancy = currentOccupancy + uniqueDogIds.length;
 
-    const effectiveRate = tutor.exemptFromServiceFees
-      ? 0
-      : typeof parsed.data.dailyRate === "number" &&
-          Number.isFinite(parsed.data.dailyRate)
-        ? parsed.data.dailyRate
-        : Number(branch.defaultHotelDailyRate);
-
     const createdReservations = await prisma.$transaction(async (tx) => {
       const list: { id: string; dogId: string }[] = [];
       for (const dogId of uniqueDogIds) {
@@ -214,7 +247,13 @@ export async function POST(request: Request) {
             tutorId: tutor.id,
             checkInDate: checkInAt,
             checkOutDate: checkOutAt,
+            expectedCheckInTime,
+            expectedCheckOutTime,
+            estimatedDays: billing.days,
+            estimatedExtraHours: billing.extraHours,
             dailyRate: effectiveRate,
+            extraHourRate: billing.extraHourRate,
+            dailyCapApplied: billing.dailyCapApplied,
             status: "CONFIRMED",
             notes: notes || null,
           },

@@ -24,12 +24,14 @@ import {
   ATTENDANCE_MODALITY_LABELS,
   MEDICATION_FORM_LABELS,
 } from "@/lib/constants";
-import { formatTimeSP } from "@/lib/date";
+import { formatShortDateBR, formatTimeSP } from "@/lib/date";
+import type { HotelStayBillingResult } from "@/lib/hotel-pricing";
 import type { LateFeeEvaluation } from "@/lib/late-fee";
 import { formatCurrencyBRL } from "@/lib/pricing";
 
 interface CheckoutSheetResponse extends CheckinSheetData {
   lateFeePreview?: LateFeeEvaluation | null;
+  hotelBillingPreview?: HotelStayBillingResult | null;
   canWaiveLateFee?: boolean;
 }
 
@@ -54,6 +56,7 @@ export function CheckoutConfirmationModal({
   >({});
   const [agreeConfirmed, setAgreeConfirmed] = useState(false);
   const [waiveLateFee, setWaiveLateFee] = useState(false);
+  const [waiveHotelExtraHours, setWaiveHotelExtraHours] = useState(false);
   const [adaptationReport, setAdaptationReport] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -65,6 +68,7 @@ export function CheckoutConfirmationModal({
       setCheckedBelongings({});
       setAgreeConfirmed(false);
       setWaiveLateFee(false);
+      setWaiveHotelExtraHours(false);
       setAdaptationReport("");
       return;
     }
@@ -75,6 +79,7 @@ export function CheckoutConfirmationModal({
     setSubmitError(null);
     setAgreeConfirmed(false);
     setWaiveLateFee(false);
+    setWaiveHotelExtraHours(false);
     setAdaptationReport("");
 
     fetch(`/api/attendance/${attendanceId}/checkin-sheet`, {
@@ -145,6 +150,7 @@ export function CheckoutConfirmationModal({
         agreeConfirmed: true,
         adaptationReport: isAdaptation ? adaptationReport : undefined,
         waiveLateFee,
+        waiveHotelExtraHours,
       });
 
       if (!res.ok) {
@@ -410,6 +416,87 @@ export function CheckoutConfirmationModal({
                   <p className="text-[11px] text-[#6D4C41]">
                     Obrigatório para concluir saída de cães em Adaptação.
                   </p>
+                </div>
+              ) : null}
+
+              {/* Bloco de Apuração Real de Hotel (24h + Hora Adicional) */}
+              {data.attendance.modality === "HOTEL" &&
+              data.hotelBillingPreview &&
+              data.hotelBillingPreview.ok ? (
+                <div className="space-y-2 rounded-2xl border-2 border-[#DFD2C0] bg-white p-4 text-xs text-[#3E2723]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-[#7C4A21]">
+                      <BedDouble className="h-4 w-4" />
+                      Apuração Real da Hospedagem (24h)
+                    </span>
+                    <span className="rounded-full bg-[#FAF6F0] px-2.5 py-0.5 font-bold text-[#7C4A21] border border-[#E6D9C8]">
+                      {data.hotelBillingPreview.summaryLabel}
+                    </span>
+                  </div>
+
+                  <p className="text-[#5D4037]">
+                    Entrada real:{" "}
+                    <strong>
+                      {data.attendance.checkInAt
+                        ? `${formatShortDateBR(data.attendance.checkInAt)} ${formatTimeSP(data.attendance.checkInAt)}`
+                        : "--/-- --:--"}
+                    </strong>{" "}
+                    • Permanência:{" "}
+                    <strong>{data.hotelBillingPreview.formattedDuration}</strong>{" "}
+                    →{" "}
+                    <strong>
+                      {data.hotelBillingPreview.days} diária
+                      {data.hotelBillingPreview.days === 1 ? "" : "s"}
+                    </strong>
+                    {data.hotelBillingPreview.extraHours > 0
+                      ? ` (+ ${data.hotelBillingPreview.extraHours} hora${
+                          data.hotelBillingPreview.extraHours === 1 ? "" : "s"
+                        } adicional${
+                          data.hotelBillingPreview.extraHours === 1 ? "" : "is"
+                        } = ${
+                          waiveHotelExtraHours
+                            ? "R$ 0,00 (abonada)"
+                            : formatCurrencyBRL(
+                                data.hotelBillingPreview.extraHoursTotal
+                              )
+                        })`
+                      : ""}
+                  </p>
+
+                  <p className="font-semibold text-[#3E2723]">
+                    Total apurado:{" "}
+                    <span className="text-[#7C4A21]">
+                      {formatCurrencyBRL(
+                        waiveHotelExtraHours
+                          ? data.hotelBillingPreview.daysTotal
+                          : data.hotelBillingPreview.grandTotal
+                      )}
+                    </span>
+                  </p>
+
+                  {data.hotelBillingPreview.dailyCapApplied ? (
+                    <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+                      Teto de diária aplicado (mais econômico que cobrar horas
+                      avulsas).
+                    </p>
+                  ) : null}
+
+                  {data.hotelBillingPreview.extraHours > 0 &&
+                  data.hotelBillingPreview.extraHoursTotal > 0 &&
+                  data.canWaiveLateFee ? (
+                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3 py-2 font-semibold text-[#3E2723]">
+                      <input
+                        type="checkbox"
+                        checked={waiveHotelExtraHours}
+                        onChange={(e) =>
+                          setWaiveHotelExtraHours(e.target.checked)
+                        }
+                        className="h-4 w-4 accent-[#7C4A21]"
+                      />
+                      Abonar horas adicionais ({data.hotelBillingPreview.extraHours}h ={" "}
+                      {formatCurrencyBRL(data.hotelBillingPreview.extraHoursTotal)})
+                    </label>
+                  ) : null}
                 </div>
               ) : null}
 

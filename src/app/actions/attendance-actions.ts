@@ -17,6 +17,9 @@ import {
   normalizeTimeHHMM,
   toSaoPauloDateString,
 } from "@/lib/date";
+import { Prisma } from "@prisma/client";
+import { buildHotelItemsBreakdown } from "@/lib/finance-breakdown";
+import { calculateHotelStayBilling } from "@/lib/hotel-pricing";
 import { evaluateCheckoutLateFee } from "@/lib/late-fee";
 import { formatCurrencyBRL, getSaoPauloCurrentMonthString } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
@@ -784,6 +787,7 @@ const performCheckoutSchema = z.object({
   }),
   adaptationReport: z.string().trim().max(3000).optional(),
   waiveLateFee: z.boolean().optional(),
+  waiveHotelExtraHours: z.boolean().optional(),
 });
 
 export async function performCheckoutAction(
@@ -849,6 +853,9 @@ export async function performCheckoutAction(
   const now = new Date();
   const canWaive =
     Boolean(parsed.data.waiveLateFee) && canManageOperationsAdmin(ctx);
+  const canWaiveHotelExtra =
+    Boolean(parsed.data.waiveHotelExtraHours) &&
+    canManageOperationsAdmin(ctx);
   const lateEval = await evaluateCheckoutLateFee({
     tenantId,
     branchId,
@@ -859,6 +866,78 @@ export async function performCheckoutAction(
     !canWaive &&
     lateEval.finalAmount > 0 &&
     Boolean(lateEval.primaryTutorId);
+
+  let hotelBilledDays: number | null = null;
+  let hotelExtraHours = 0;
+  let hotelExtraHoursFee = 0;
+  let hotelExtraHoursWaived = false;
+  let hotelTotalAmount = 0;
+  let hotelDailyRate = 0;
+  let hotelPrimaryTutorId: string | null = null;
+  let hotelIsExempt = false;
+
+  if (attendance.modality === "HOTEL") {
+    const [branch, reservation, tutorLink] = await Promise.all([
+      prisma.branch.findFirst({
+        where: { id: branchId, tenantId },
+        select: {
+          defaultHotelDailyRate: true,
+          hotelExtraHourRate: true,
+          hotelExtraHourToleranceMinutes: true,
+        },
+      }),
+      prisma.hotelReservation.findFirst({
+        where: {
+          tenantId,
+          branchId,
+          dogId: attendance.dogId,
+          status: { in: ["CHECKED_IN", "CONFIRMED"] },
+        },
+        orderBy: { checkInDate: "desc" },
+        select: { dailyRate: true, extraHourRate: true, tutorId: true },
+      }),
+      prisma.dogTutorLink.findFirst({
+        where: { tenantId, dogId: attendance.dogId },
+        orderBy: [{ isPrimary: "desc" }],
+        select: {
+          tutorId: true,
+          tutor: { select: { exemptFromServiceFees: true } },
+        },
+      }),
+    ]);
+
+    hotelPrimaryTutorId = reservation?.tutorId ?? tutorLink?.tutorId ?? null;
+    hotelIsExempt = Boolean(tutorLink?.tutor.exemptFromServiceFees);
+    hotelDailyRate = hotelIsExempt
+      ? 0
+      : Number(reservation?.dailyRate ?? branch?.defaultHotelDailyRate ?? 140);
+    const effectiveExtraHourRate = hotelIsExempt
+      ? 0
+      : Number(reservation?.extraHourRate ?? branch?.hotelExtraHourRate ?? 25);
+    const toleranceMinutes = branch?.hotelExtraHourToleranceMinutes ?? 15;
+
+    const billing = calculateHotelStayBilling({
+      startDateTime: attendance.checkInAt,
+      endDateTime: now,
+      dailyRate: hotelDailyRate,
+      extraHourRate: effectiveExtraHourRate,
+      toleranceMinutes,
+    });
+
+    if (billing.ok) {
+      hotelBilledDays = billing.days;
+      hotelExtraHours = billing.extraHours;
+      hotelExtraHoursWaived =
+        billing.extraHours > 0 && canWaiveHotelExtra;
+      hotelExtraHoursFee = hotelExtraHoursWaived ? 0 : billing.extraHoursTotal;
+      hotelTotalAmount = hotelExtraHoursWaived
+        ? billing.daysTotal
+        : billing.grandTotal;
+    } else {
+      hotelBilledDays = 1;
+      hotelTotalAmount = hotelDailyRate;
+    }
+  }
 
   await prisma.$transaction(async (tx) => {
     await tx.attendance.update({
@@ -873,8 +952,52 @@ export async function performCheckoutAction(
           attendance.modality === "ADAPTATION"
             ? adaptationReport?.trim() || null
             : attendance.adaptationReport,
+        ...(attendance.modality === "HOTEL"
+          ? {
+              hotelBilledDays,
+              hotelExtraHours,
+              hotelExtraHoursFee,
+              hotelExtraHoursWaived,
+            }
+          : {}),
       },
     });
+
+    if (
+      attendance.modality === "HOTEL" &&
+      hotelPrimaryTutorId &&
+      hotelBilledDays !== null &&
+      (hotelTotalAmount > 0 || hotelIsExempt)
+    ) {
+      const breakdown = buildHotelItemsBreakdown({
+        dogName: attendance.dog.name,
+        billedDays: hotelBilledDays,
+        dailyRate: hotelDailyRate,
+        extraHours: hotelExtraHours,
+        extraHoursFee: hotelExtraHoursFee,
+        extraHoursWaived: hotelExtraHoursWaived,
+        exemptFromServiceFees: hotelIsExempt,
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          tenantId,
+          branchId,
+          tutorId: hotelPrimaryTutorId,
+          dogId: attendance.dogId,
+          category: "HOTEL",
+          description: `Hospedagem Hotel (${attendance.dog.name} — ${hotelBilledDays} diária${hotelBilledDays === 1 ? "" : "s"}${
+            hotelExtraHours > 0 && !hotelExtraHoursWaived && hotelExtraHoursFee > 0
+              ? ` + ${hotelExtraHours}h adicionais`
+              : ""
+          })`,
+          amount: hotelTotalAmount,
+          referenceMonth: getSaoPauloCurrentMonthString(now),
+          status: hotelIsExempt ? "EXEMPT" : "OPEN",
+          itemsBreakdown: breakdown as unknown as Prisma.InputJsonValue,
+        },
+      });
+    }
 
     if (shouldChargeLateFee && lateEval.primaryTutorId) {
       await tx.ledgerEntry.create({

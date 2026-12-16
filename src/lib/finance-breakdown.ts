@@ -103,6 +103,51 @@ export function buildMonthlyItemsBreakdown(
   return items;
 }
 
+export function buildHotelItemsBreakdown(params: {
+  dogName: string;
+  billedDays: number;
+  dailyRate: number;
+  extraHours: number;
+  extraHoursFee: number;
+  extraHoursWaived: boolean;
+  exemptFromServiceFees?: boolean;
+}): ChargeBreakdownItem[] {
+  if (params.exemptFromServiceFees) {
+    return [
+      {
+        category: "HOTEL",
+        label: `Hospedagem Hotel (${params.billedDays} diária${params.billedDays === 1 ? "" : "s"} de 24h) — Isento Sócio/Equipe`,
+        dogName: params.dogName,
+        quantity: params.billedDays,
+        amount: 0,
+      },
+    ];
+  }
+
+  const daysTotal = Math.round(params.billedDays * params.dailyRate * 100) / 100;
+  const items: ChargeBreakdownItem[] = [
+    {
+      category: "HOTEL",
+      label: `Diárias de hotel (${params.billedDays} × R$ ${params.dailyRate.toFixed(2).replace(".", ",")})`,
+      dogName: params.dogName,
+      quantity: params.billedDays,
+      amount: daysTotal,
+    },
+  ];
+
+  if (params.extraHours > 0 && params.extraHoursFee > 0 && !params.extraHoursWaived) {
+    items.push({
+      category: "HOTEL",
+      label: `Horas adicionais de hotel (${params.extraHours}h)`,
+      dogName: params.dogName,
+      quantity: params.extraHours,
+      amount: params.extraHoursFee,
+    });
+  }
+
+  return items;
+}
+
 export function resolveLedgerItemsBreakdown(params: {
   rawItemsBreakdown: unknown;
   category: LedgerCategory;

@@ -69,6 +69,8 @@ export interface BranchItem {
   price5xWeek?: number;
   extraDayPrice?: number;
   defaultHotelDailyRate?: number;
+  hotelExtraHourRate?: number;
+  hotelExtraHourToleranceMinutes?: number;
   siblingDiscountPercent?: number;
   breakfastTime: string;
   lunchTime: string;
@@ -141,6 +143,9 @@ export function TeamBranchClient({
   const [branchGeoLoading, setBranchGeoLoading] = useState(false);
   const [closingTime, setClosingTime] = useState("19:00");
   const [lateFeePerBlock, setLateFeePerBlock] = useState("0");
+  const [hotelExtraHourRate, setHotelExtraHourRate] = useState("25");
+  const [hotelExtraHourToleranceMinutes, setHotelExtraHourToleranceMinutes] =
+    useState("15");
   const [maxDaycareCapacity, setMaxDaycareCapacity] = useState("30");
   const [maxHotelCapacity, setMaxHotelCapacity] = useState("15");
   const [breakfastTime, setBreakfastTime] = useState("08:30");
@@ -238,6 +243,8 @@ export function TeamBranchClient({
     setBranchMapsPasteInput("");
     setClosingTime("19:00");
     setLateFeePerBlock("0");
+    setHotelExtraHourRate("25");
+    setHotelExtraHourToleranceMinutes("15");
     setMaxDaycareCapacity("30");
     setMaxHotelCapacity("15");
     setBreakfastTime("08:30");
@@ -270,6 +277,10 @@ export function TeamBranchClient({
     setBranchMapsPasteInput("");
     setClosingTime(branch.closingTime);
     setLateFeePerBlock(String(branch.lateFeePerBlock));
+    setHotelExtraHourRate(String(branch.hotelExtraHourRate ?? 25));
+    setHotelExtraHourToleranceMinutes(
+      String(branch.hotelExtraHourToleranceMinutes ?? 15)
+    );
     setMaxDaycareCapacity(String(branch.maxDaycareCapacity));
     setMaxHotelCapacity(String(branch.maxHotelCapacity));
     setBreakfastTime(branch.breakfastTime);
@@ -371,6 +382,8 @@ export function TeamBranchClient({
         lateFeeToleranceMinutes: Number(branchLateFeeToleranceMinutes),
         closingTime,
         lateFeePerBlock: Number(lateFeePerBlock),
+        hotelExtraHourRate: Number(hotelExtraHourRate),
+        hotelExtraHourToleranceMinutes: Number(hotelExtraHourToleranceMinutes),
         maxDaycareCapacity: Number(maxDaycareCapacity),
         maxHotelCapacity: Number(maxHotelCapacity),
         breakfastTime,
@@ -1089,6 +1102,39 @@ export function TeamBranchClient({
                     required
                     value={maxHotelCapacity}
                     onChange={(e) => setMaxHotelCapacity(e.target.value)}
+                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                    Hora Extra Hotel (R$/h)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={hotelExtraHourRate}
+                    onChange={(e) => setHotelExtraHourRate(e.target.value)}
+                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                    Tolerância Hora Extra Hotel (min)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="60"
+                    required
+                    value={hotelExtraHourToleranceMinutes}
+                    onChange={(e) =>
+                      setHotelExtraHourToleranceMinutes(e.target.value)
+                    }
                     className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
                   />
                 </div>

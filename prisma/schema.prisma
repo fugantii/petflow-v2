@@ -173,6 +173,8 @@ model Branch {
   price5xWeek                 Decimal @default(1200) @db.Decimal(10, 2)
   extraDayPrice               Decimal @default(110) @db.Decimal(10, 2)
   defaultHotelDailyRate       Decimal @default(140) @db.Decimal(10, 2)
+  hotelExtraHourRate          Float   @default(25)
+  hotelExtraHourToleranceMinutes Int  @default(15)
   siblingDiscountPercent      Decimal @default(10) @db.Decimal(5, 2)
   breakfastTime               String  @default("08:30")
   lunchTime                   String  @default("12:00")
@@ -417,6 +419,10 @@ model Attendance {
   absenceJustified             Boolean            @default(false)
   absenceReason                String?
   replacementGranted           Boolean            @default(false)
+  hotelBilledDays              Int?
+  hotelExtraHours              Int                @default(0)
+  hotelExtraHoursFee           Float              @default(0)
+  hotelExtraHoursWaived        Boolean            @default(false)
 
   tenant             Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch             Branch                  @relation(fields: [branchId], references: [id], onDelete: Cascade)
@@ -485,16 +491,22 @@ model StayMedicationDoseLog {
 // ============================================================================
 
 model HotelReservation {
-  id           String                 @id @default(cuid())
-  tenantId     String
-  branchId     String
-  dogId        String
-  tutorId      String
-  checkInDate  DateTime
-  checkOutDate DateTime
-  dailyRate    Decimal                @db.Decimal(10, 2)
-  status       HotelReservationStatus @default(PENDING)
-  notes        String?
+  id                   String                 @id @default(cuid())
+  tenantId             String
+  branchId             String
+  dogId                String
+  tutorId              String
+  checkInDate          DateTime
+  checkOutDate         DateTime
+  expectedCheckInTime  String                 @default("09:00")
+  expectedCheckOutTime String                 @default("09:00")
+  estimatedDays        Int                    @default(1)
+  estimatedExtraHours  Int                    @default(0)
+  dailyRate            Decimal                @db.Decimal(10, 2)
+  extraHourRate        Float                  @default(25)
+  dailyCapApplied      Boolean                @default(false)
+  status               HotelReservationStatus @default(PENDING)
+  notes                String?
 
   tenant             Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch             Branch     @relation(fields: [branchId], references: [id], onDelete: Cascade)

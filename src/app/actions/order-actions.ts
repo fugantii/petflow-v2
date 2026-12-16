@@ -6,6 +6,7 @@ import { requireScopedAuthContext } from "@/lib/auth-context";
 import { generateHotelContract } from "@/lib/contracts";
 import { canManageOperationsAdmin } from "@/lib/permissions";
 import { normalizeTimeHHMM } from "@/lib/date";
+import { calculateHotelStayBilling } from "@/lib/hotel-pricing";
 import { prisma } from "@/lib/prisma";
 
 export interface OrderActionResult {
@@ -44,6 +45,12 @@ export async function approveHotelReservationAction(
     include: {
       dog: { select: { name: true } },
       tutor: { select: { exemptFromServiceFees: true } },
+      branch: {
+        select: {
+          hotelExtraHourRate: true,
+          hotelExtraHourToleranceMinutes: true,
+        },
+      },
     },
   });
 
@@ -54,12 +61,33 @@ export async function approveHotelReservationAction(
   const effectiveRate = reservation.tutor.exemptFromServiceFees
     ? 0
     : parsed.data.dailyRate;
+  const effectiveExtraHourRate = reservation.tutor.exemptFromServiceFees
+    ? 0
+    : reservation.branch.hotelExtraHourRate;
+
+  const billing = calculateHotelStayBilling({
+    checkInDate: reservation.checkInDate,
+    checkInTime: reservation.expectedCheckInTime,
+    checkOutDate: reservation.checkOutDate,
+    checkOutTime: reservation.expectedCheckOutTime,
+    dailyRate: effectiveRate,
+    extraHourRate: effectiveExtraHourRate,
+    toleranceMinutes: reservation.branch.hotelExtraHourToleranceMinutes,
+  });
 
   await prisma.hotelReservation.update({
     where: { id: reservation.id },
     data: {
       status: "CONFIRMED",
       dailyRate: effectiveRate,
+      extraHourRate: effectiveExtraHourRate,
+      ...(billing.ok
+        ? {
+            estimatedDays: billing.days,
+            estimatedExtraHours: billing.extraHours,
+            dailyCapApplied: billing.dailyCapApplied,
+          }
+        : {}),
     },
   });
 

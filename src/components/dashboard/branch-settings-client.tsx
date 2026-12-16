@@ -84,6 +84,11 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
   const [defaultHotelDailyRate, setDefaultHotelDailyRate] = useState(
     String(branch.defaultHotelDailyRate ?? 140)
   );
+  const [hotelExtraHourRate, setHotelExtraHourRate] = useState(
+    String(branch.hotelExtraHourRate ?? 25)
+  );
+  const [hotelExtraHourToleranceMinutes, setHotelExtraHourToleranceMinutes] =
+    useState(String(branch.hotelExtraHourToleranceMinutes ?? 15));
   const [siblingDiscountPercent, setSiblingDiscountPercent] = useState(
     String(branch.siblingDiscountPercent ?? 10)
   );
@@ -209,6 +214,8 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
         price5xWeek: Number(price5xWeek),
         extraDayPrice: Number(extraDayPrice),
         defaultHotelDailyRate: Number(defaultHotelDailyRate),
+        hotelExtraHourRate: Number(hotelExtraHourRate),
+        hotelExtraHourToleranceMinutes: Number(hotelExtraHourToleranceMinutes),
         siblingDiscountPercent: Number(siblingDiscountPercent),
         maxDaycareCapacity: Number(maxDaycareCapacity),
         maxHotelCapacity: Number(maxHotelCapacity),
@@ -469,7 +476,7 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                Diária Padrão Hotel (R$) *
+                Diária de Hotel 24h (R$) *
               </label>
               <input
                 type="number"
@@ -497,6 +504,45 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
               />
             </div>
           </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Valor por Hora Adicional de Hotel (R$/hora) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={hotelExtraHourRate}
+                onChange={(e) => setHotelExtraHourRate(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Tolerância para Hora Adicional (minutos) *
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="60"
+                required
+                value={hotelExtraHourToleranceMinutes}
+                onChange={(e) =>
+                  setHotelExtraHourToleranceMinutes(e.target.value)
+                }
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+            </div>
+          </div>
+
+          <p className="mt-3 rounded-xl border border-[#E6D9C8] bg-[#FAF6F0] px-3.5 py-2.5 text-xs text-[#6D4C41]">
+            Cada diária corresponde a 24 horas corridas a partir do horário de
+            entrada. Horas excedentes após a tolerância são cobradas conforme o
+            valor acima, limitadas ao teto de 1 nova diária.
+          </p>
         </div>
 
         <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-xs">

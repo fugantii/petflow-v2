@@ -6,6 +6,7 @@ import {
   getSaoPauloTodayDateString,
 } from "@/lib/date";
 import { escapeHtml, sanitizeContractHtml } from "@/lib/html-security";
+import { calculateHotelStayBilling } from "@/lib/hotel-pricing";
 import { sendPendingContractEmail } from "@/lib/mailer";
 import {
   calculateTutorMonthlyFee,
@@ -563,6 +564,8 @@ export async function generateHotelContract(params: {
           address: true,
           phone: true,
           closingTime: true,
+          hotelExtraHourRate: true,
+          hotelExtraHourToleranceMinutes: true,
         },
       },
       dog: { select: { id: true, name: true, breed: true } },
@@ -582,27 +585,65 @@ export async function generateHotelContract(params: {
 
   if (!reservation) return null;
 
-  const nightsCount = Math.max(
-    1,
-    Math.ceil(
-      (reservation.checkOutDate.getTime() - reservation.checkInDate.getTime()) /
-        (1000 * 60 * 60 * 24)
-    )
-  );
-  const dailyRate = reservation.tutor.exemptFromServiceFees
+  const isExempt = reservation.tutor.exemptFromServiceFees;
+  const dailyRate = isExempt ? 0 : roundCurrency(Number(reservation.dailyRate));
+  const extraHourRate = isExempt
     ? 0
-    : roundCurrency(Number(reservation.dailyRate));
-  const totalAmount = roundCurrency(dailyRate * nightsCount);
+    : roundCurrency(
+        Number(
+          reservation.extraHourRate ??
+            reservation.branch.hotelExtraHourRate ??
+            25
+        )
+      );
+  const toleranceMinutes =
+    reservation.branch.hotelExtraHourToleranceMinutes ?? 15;
 
-  const checkInLabel = formatDateBR(reservation.checkInDate);
-  const checkOutLabel = formatDateBR(reservation.checkOutDate);
+  const billing = calculateHotelStayBilling({
+    checkInDate: reservation.checkInDate,
+    checkInTime: reservation.expectedCheckInTime,
+    checkOutDate: reservation.checkOutDate,
+    checkOutTime: reservation.expectedCheckOutTime,
+    dailyRate,
+    extraHourRate,
+    toleranceMinutes,
+  });
+
+  const daysCount = billing.ok ? billing.days : reservation.estimatedDays;
+  const extraHoursCount = billing.ok
+    ? billing.extraHours
+    : reservation.estimatedExtraHours;
+  const daysTotal = billing.ok
+    ? billing.daysTotal
+    : roundCurrency(dailyRate * daysCount);
+  const extraHoursTotal = billing.ok
+    ? billing.extraHoursTotal
+    : roundCurrency(extraHourRate * extraHoursCount);
+  const totalAmount = isExempt
+    ? 0
+    : billing.ok
+      ? billing.grandTotal
+      : roundCurrency(daysTotal + extraHoursTotal);
+
+  const checkInLabel = `${formatDateBR(reservation.checkInDate)} às ${reservation.expectedCheckInTime}`;
+  const checkOutLabel = `${formatDateBR(reservation.checkOutDate)} às ${reservation.expectedCheckOutTime}`;
   const shortPeriod = `${formatShortDateBR(reservation.checkInDate)} a ${formatShortDateBR(reservation.checkOutDate)}`;
   const todayLabel = formatDateBR(getSaoPauloTodayDateString());
 
-  const dailyRateLabel = reservation.tutor.exemptFromServiceFees
+  const dailyRateLabel = isExempt
     ? "R$ 0,00 (Benefício Sócio/Equipe)"
     : formatCurrencyBRL(dailyRate);
-  const totalLabel = reservation.tutor.exemptFromServiceFees
+  const extraHourRateLabel = isExempt
+    ? "R$ 0,00 (Isento)"
+    : formatCurrencyBRL(extraHourRate);
+  const stayBreakdownLabel = isExempt
+    ? `${daysCount} diária${daysCount === 1 ? "" : "s"} (Isento)`
+    : `${daysCount} diária${daysCount === 1 ? "" : "s"} × ${formatCurrencyBRL(dailyRate)} (${formatCurrencyBRL(daysTotal)})${
+        extraHoursCount > 0
+          ? ` + ${extraHoursCount} hora${extraHoursCount === 1 ? "" : "s"} adicional${extraHoursCount === 1 ? "" : "is"} × ${formatCurrencyBRL(extraHourRate)} (${formatCurrencyBRL(extraHoursTotal)})`
+          : ""
+      }${billing.ok && billing.dailyCapApplied ? " — Teto de diária aplicado" : ""}`;
+  const totalLabel = isExempt
     ? "R$ 0,00 — Benefício Sócio/Equipe"
     : formatCurrencyBRL(totalAmount);
 
@@ -652,15 +693,23 @@ export async function generateHotelContract(params: {
               <td style="padding:10px;border:1px solid #E6D9C8;"><strong>${escapeHtml(reservation.dog.name)}</strong> (${escapeHtml(reservation.dog.breed)})</td>
             </tr>
             <tr>
-              <td style="padding:10px;border:1px solid #E6D9C8;color:#6D4C41;"><strong>Período da Estadia</strong></td>
-              <td style="padding:10px;border:1px solid #E6D9C8;">Check-in: <strong>${escapeHtml(checkInLabel)}</strong> • Check-out: <strong>${escapeHtml(checkOutLabel)}</strong> (${nightsCount} diária${nightsCount === 1 ? "" : "s"})</td>
+              <td style="padding:10px;border:1px solid #E6D9C8;color:#6D4C41;"><strong>Entrada / Saída Prevista</strong></td>
+              <td style="padding:10px;border:1px solid #E6D9C8;">Entrada prevista: <strong>${escapeHtml(checkInLabel)}</strong> • Saída prevista: <strong>${escapeHtml(checkOutLabel)}</strong></td>
             </tr>
             <tr>
-              <td style="padding:10px;border:1px solid #E6D9C8;color:#6D4C41;"><strong>Valor da Diária</strong></td>
-              <td style="padding:10px;border:1px solid #E6D9C8;">${escapeHtml(dailyRateLabel)}</td>
+              <td style="padding:10px;border:1px solid #E6D9C8;color:#6D4C41;"><strong>Regra de Diária (24h)</strong></td>
+              <td style="padding:10px;border:1px solid #E6D9C8;">Cada diária de hospedagem corresponde ao período de 24 (vinte e quatro) horas a partir do horário de entrada.</td>
+            </tr>
+            <tr>
+              <td style="padding:10px;border:1px solid #E6D9C8;color:#6D4C41;"><strong>Tarifas (Diária / Hora Extra)</strong></td>
+              <td style="padding:10px;border:1px solid #E6D9C8;">Diária: <strong>${escapeHtml(dailyRateLabel)}</strong> • Hora adicional: <strong>${escapeHtml(extraHourRateLabel)}/h</strong> (tolerância: ${escapeHtml(String(toleranceMinutes))} min)</td>
+            </tr>
+            <tr>
+              <td style="padding:10px;border:1px solid #E6D9C8;color:#6D4C41;"><strong>Detalhamento da Estadia</strong></td>
+              <td style="padding:10px;border:1px solid #E6D9C8;">${escapeHtml(stayBreakdownLabel)}</td>
             </tr>
             <tr style="background:#FAF6F0;">
-              <td style="padding:10px;border:1px solid #E6D9C8;font-weight:700;color:#3E2723;">Valor Total Estimado</td>
+              <td style="padding:10px;border:1px solid #E6D9C8;font-weight:700;color:#3E2723;">Total Estimado</td>
               <td style="padding:10px;border:1px solid #E6D9C8;font-weight:700;font-size:15px;color:#7C4A21;">${escapeHtml(totalLabel)}</td>
             </tr>
           </tbody>
@@ -678,7 +727,7 @@ export async function generateHotelContract(params: {
           <strong>5. Autorização para Atendimento Veterinário de Emergência:</strong> Caso o cão apresente intercorrência clínica durante o pernoite ou estadia, o contratante autoriza expressamente a unidade a encaminhá-lo para atendimento veterinário de emergência, com comunicação imediata ao tutor pelos contatos cadastrados.
         </p>
         <p style="margin:0 0 8px 0;">
-          <strong>6. Política de Cancelamento & Horário de Check-out:</strong> Cancelamentos devem ser comunicados com antecedência à unidade. O horário de fechamento/retirada da unidade é ${escapeHtml(reservation.branch.closingTime)}, podendo incidir diária adicional ou taxa de permanência em caso de atraso sem aviso prévio.
+          <strong>6. Política de Cancelamento & Hora Adicional:</strong> Cancelamentos devem ser comunicados com antecedência à unidade. Caso a retirada ultrapasse o período de 24h por diária além da tolerância de ${escapeHtml(String(toleranceMinutes))} minutos, será cobrado o valor adicional de ${escapeHtml(extraHourRateLabel)} por hora excedente (limitado ao valor de 1 nova diária). O horário de funcionamento da portaria é até ${escapeHtml(reservation.branch.closingTime)}.
         </p>
         <p style="margin:0;">
           <strong>7. Aceite Digital:</strong> A confirmação eletrônica realizada no Portal do Tutor PetFlow, com registro de data, hora e endereço IP, possui plena validade jurídica entre as partes.

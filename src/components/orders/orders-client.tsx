@@ -38,6 +38,10 @@ import {
   getWeekdayFromDateString,
   normalizeTimeHHMM,
 } from "@/lib/date";
+import {
+  calculateHotelStayBilling,
+  formatHotelStaySummaryLabel,
+} from "@/lib/hotel-pricing";
 
 export type { HotelOccupancyRange, HotelTutorOption };
 
@@ -51,8 +55,13 @@ export interface HotelOrderItem {
   exemptFromServiceFees: boolean;
   checkInDate: string;
   checkOutDate: string;
-  nightsCount: number;
+  expectedCheckInTime: string;
+  expectedCheckOutTime: string;
+  estimatedDays: number;
+  estimatedExtraHours: number;
   dailyRate: number;
+  extraHourRate: number;
+  dailyCapApplied: boolean;
   status: HotelReservationStatus;
   notes: string | null;
   contract?: {
@@ -100,6 +109,8 @@ interface OrdersClientProps {
   hotelTutorOptions?: HotelTutorOption[];
   activeHotelRanges?: HotelOccupancyRange[];
   defaultHotelDailyRate?: number;
+  hotelExtraHourRate?: number;
+  hotelExtraHourToleranceMinutes?: number;
   maxHotelCapacity?: number;
 }
 
@@ -127,6 +138,8 @@ export function OrdersClient({
   hotelTutorOptions = [],
   activeHotelRanges = [],
   defaultHotelDailyRate = 140,
+  hotelExtraHourRate = 25,
+  hotelExtraHourToleranceMinutes = 15,
   maxHotelCapacity = 15,
 }: OrdersClientProps) {
   const router = useRouter();
@@ -492,9 +505,47 @@ export function OrdersClient({
               const rateValue = Number(
                 rateOverrides[res.id] ?? res.dailyRate
               );
+              const effectiveDaily = res.exemptFromServiceFees
+                ? 0
+                : Number.isFinite(rateValue)
+                  ? rateValue
+                  : 0;
+              const effectiveExtra = res.exemptFromServiceFees
+                ? 0
+                : res.status === "PENDING"
+                  ? hotelExtraHourRate
+                  : res.extraHourRate;
+
+              const liveBilling = calculateHotelStayBilling({
+                checkInDate: res.checkInDate,
+                checkInTime: res.expectedCheckInTime,
+                checkOutDate: res.checkOutDate,
+                checkOutTime: res.expectedCheckOutTime,
+                dailyRate: effectiveDaily,
+                extraHourRate: effectiveExtra,
+                toleranceMinutes: hotelExtraHourToleranceMinutes,
+              });
+
+              const estimatedDays = liveBilling.ok
+                ? liveBilling.days
+                : res.estimatedDays;
+              const estimatedExtraHours = liveBilling.ok
+                ? liveBilling.extraHours
+                : res.estimatedExtraHours;
+              const dailyCapApplied = liveBilling.ok
+                ? liveBilling.dailyCapApplied
+                : res.dailyCapApplied;
               const estimatedTotal = res.exemptFromServiceFees
                 ? 0
-                : (Number.isFinite(rateValue) ? rateValue : 0) * res.nightsCount;
+                : liveBilling.ok
+                  ? liveBilling.grandTotal
+                  : effectiveDaily * estimatedDays +
+                    effectiveExtra * estimatedExtraHours;
+              const summaryLabel = formatHotelStaySummaryLabel(
+                estimatedDays,
+                estimatedExtraHours,
+                dailyCapApplied
+              );
 
               return (
                 <div
@@ -554,23 +605,21 @@ export function OrdersClient({
                     <div className="flex flex-wrap items-center gap-3 text-xs text-[#6D4C41]">
                       <span className="inline-flex items-center gap-1 font-semibold text-[#3E2723]">
                         <Calendar className="h-3.5 w-3.5 text-[#7C4A21]" />
-                        Check-in: {formatDateBR(res.checkInDate)} → Check-out:{" "}
-                        {formatDateBR(res.checkOutDate)} ({res.nightsCount}{" "}
-                        diária{res.nightsCount === 1 ? "" : "s"})
+                        Check-in: {formatDateBR(res.checkInDate)} às{" "}
+                        {res.expectedCheckInTime} → Check-out:{" "}
+                        {formatDateBR(res.checkOutDate)} às{" "}
+                        {res.expectedCheckOutTime}
+                      </span>
+                      <span className="rounded-full border border-[#E6D9C8] bg-[#FAF6F0] px-2.5 py-0.5 text-[11px] font-bold text-[#7C4A21]">
+                        {summaryLabel}
                       </span>
                       <span>
                         • Estimado:{" "}
                         <strong className="text-[#7C4A21]">
                           {formatCurrencyBR(estimatedTotal)}
                         </strong>{" "}
-                        ({formatCurrencyBR(
-                          res.exemptFromServiceFees
-                            ? 0
-                            : Number.isFinite(rateValue)
-                              ? rateValue
-                              : 0
-                        )}
-                        /dia)
+                        ({formatCurrencyBR(effectiveDaily)}/dia •{" "}
+                        {formatCurrencyBR(effectiveExtra)}/h extra)
                       </span>
                     </div>
 
@@ -925,6 +974,8 @@ export function OrdersClient({
         tutorOptions={hotelTutorOptions}
         activeHotelRanges={activeHotelRanges}
         defaultHotelDailyRate={defaultHotelDailyRate}
+        hotelExtraHourRate={hotelExtraHourRate}
+        hotelExtraHourToleranceMinutes={hotelExtraHourToleranceMinutes}
         maxHotelCapacity={maxHotelCapacity}
       />
     </div>

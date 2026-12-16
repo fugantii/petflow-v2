@@ -46,6 +46,8 @@ export default async function PedidosPage({
           maxDaycareCapacity: true,
           maxHotelCapacity: true,
           defaultHotelDailyRate: true,
+          hotelExtraHourRate: true,
+          hotelExtraHourToleranceMinutes: true,
         },
       }),
       prisma.hotelReservation.findMany({
@@ -194,33 +196,29 @@ export default async function PedidosPage({
     (a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9)
   );
 
-  const hotelReservations: HotelOrderItem[] = rawHotels.map((r) => {
-    const diffDays = Math.max(
-      1,
-      Math.ceil(
-        (r.checkOutDate.getTime() - r.checkInDate.getTime()) /
-          (1000 * 60 * 60 * 24)
-      )
-    );
-    return {
-      id: r.id,
-      dogId: r.dog.id,
-      dogName: r.dog.name,
-      dogBreed: r.dog.breed,
-      tutorName: r.tutor.name,
-      tutorPhone: r.tutor.phone,
-      exemptFromServiceFees: r.tutor.exemptFromServiceFees,
-      checkInDate: r.checkInDate.toISOString(),
-      checkOutDate: r.checkOutDate.toISOString(),
-      nightsCount: diffDays,
-      dailyRate: Number(r.dailyRate),
-      status: r.status,
-      notes: r.notes,
-      contract: r.contracts[0]
-        ? { id: r.contracts[0].id, status: r.contracts[0].status }
-        : null,
-    };
-  });
+  const hotelReservations: HotelOrderItem[] = rawHotels.map((r) => ({
+    id: r.id,
+    dogId: r.dog.id,
+    dogName: r.dog.name,
+    dogBreed: r.dog.breed,
+    tutorName: r.tutor.name,
+    tutorPhone: r.tutor.phone,
+    exemptFromServiceFees: r.tutor.exemptFromServiceFees,
+    checkInDate: r.checkInDate.toISOString(),
+    checkOutDate: r.checkOutDate.toISOString(),
+    expectedCheckInTime: r.expectedCheckInTime,
+    expectedCheckOutTime: r.expectedCheckOutTime,
+    estimatedDays: r.estimatedDays,
+    estimatedExtraHours: r.estimatedExtraHours,
+    dailyRate: Number(r.dailyRate),
+    extraHourRate: r.extraHourRate,
+    dailyCapApplied: r.dailyCapApplied,
+    status: r.status,
+    notes: r.notes,
+    contract: r.contracts[0]
+      ? { id: r.contracts[0].id, status: r.contracts[0].status }
+      : null,
+  }));
 
   const hotelTutorOptions: HotelTutorOption[] = rawHotelTutors
     .filter((t) => t.dogLinks.length > 0)
@@ -301,6 +299,8 @@ export default async function PedidosPage({
       hotelTutorOptions={hotelTutorOptions}
       activeHotelRanges={activeHotelRanges}
       defaultHotelDailyRate={Number(branch?.defaultHotelDailyRate ?? 140)}
+      hotelExtraHourRate={branch?.hotelExtraHourRate ?? 25}
+      hotelExtraHourToleranceMinutes={branch?.hotelExtraHourToleranceMinutes ?? 15}
       maxHotelCapacity={branch?.maxHotelCapacity ?? 15}
     />
   );

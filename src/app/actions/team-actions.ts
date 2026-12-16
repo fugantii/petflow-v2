@@ -102,6 +102,16 @@ const saveBranchSchema = z.object({
   price5xWeek: z.coerce.number().min(0, "Valor inválido.").optional(),
   extraDayPrice: z.coerce.number().min(0, "Valor inválido.").optional(),
   defaultHotelDailyRate: z.coerce.number().min(0, "Valor inválido.").optional(),
+  hotelExtraHourRate: z.coerce
+    .number()
+    .min(0, "Valor da hora adicional de hotel não pode ser negativo.")
+    .optional(),
+  hotelExtraHourToleranceMinutes: z.coerce
+    .number()
+    .int()
+    .min(0, "Tolerância de hora adicional não pode ser negativa.")
+    .max(60, "Tolerância máxima é de 60 minutos.")
+    .optional(),
   siblingDiscountPercent: z.coerce
     .number()
     .min(0, "Desconto mínimo é 0%.")
@@ -416,6 +426,12 @@ export async function saveBranchAction(
           ? { lateFeeToleranceMinutes: data.lateFeeToleranceMinutes }
           : {}),
         lateFeePerBlock: data.lateFeePerBlock,
+        ...(data.hotelExtraHourRate !== undefined
+          ? { hotelExtraHourRate: data.hotelExtraHourRate }
+          : {}),
+        ...(data.hotelExtraHourToleranceMinutes !== undefined
+          ? { hotelExtraHourToleranceMinutes: data.hotelExtraHourToleranceMinutes }
+          : {}),
         maxDaycareCapacity: data.maxDaycareCapacity,
         maxHotelCapacity: data.maxHotelCapacity,
         breakfastTime: data.breakfastTime,
@@ -481,6 +497,12 @@ export async function saveBranchAction(
       ...(data.defaultHotelDailyRate !== undefined
         ? { defaultHotelDailyRate: data.defaultHotelDailyRate }
         : {}),
+      ...(data.hotelExtraHourRate !== undefined
+        ? { hotelExtraHourRate: data.hotelExtraHourRate }
+        : {}),
+      ...(data.hotelExtraHourToleranceMinutes !== undefined
+        ? { hotelExtraHourToleranceMinutes: data.hotelExtraHourToleranceMinutes }
+        : {}),
       ...(data.siblingDiscountPercent !== undefined
         ? { siblingDiscountPercent: data.siblingDiscountPercent }
         : {}),
@@ -538,6 +560,16 @@ const saveBranchPricingSchema = z.object({
   price5xWeek: z.coerce.number().min(0, "Valor 5x/semana inválido."),
   extraDayPrice: z.coerce.number().min(0, "Valor de dia extra inválido."),
   defaultHotelDailyRate: z.coerce.number().min(0, "Diária de hotel inválida."),
+  hotelExtraHourRate: z.coerce
+    .number()
+    .min(0, "Valor da hora adicional de hotel inválido.")
+    .optional(),
+  hotelExtraHourToleranceMinutes: z.coerce
+    .number()
+    .int()
+    .min(0, "Tolerância não pode ser negativa.")
+    .max(60, "Tolerância máxima é 60 minutos.")
+    .optional(),
   siblingDiscountPercent: z.coerce
     .number()
     .min(0, "Desconto mínimo é 0%.")
