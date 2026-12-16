@@ -146,6 +146,75 @@ export default async function TutorPortalPage() {
   const todaySP = getSaoPauloTodayDateString(now);
   const { startOfDay, endOfDay } = getSaoPauloDayBounds(todaySP);
   const expiringThreshold = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const [todayYearNum, todayMonthNum, todayDayNum] = todaySP
+    .split("-")
+    .map(Number);
+  const todayUTC = Date.UTC(todayYearNum, todayMonthNum - 1, todayDayNum);
+
+  const ownDogBirthdays = rawDogs
+    .map((dog) => {
+      if (!dog.birthDate) return null;
+      const bStr = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Sao_Paulo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(dog.birthDate);
+      const [bY, bM, bD] = bStr.split("-").map(Number);
+      const bThisYearUTC = Date.UTC(todayYearNum, bM - 1, bD);
+      const daysUntil = Math.round(
+        (bThisYearUTC - todayUTC) / (24 * 60 * 60 * 1000)
+      );
+      if (daysUntil < 0 || daysUntil > 3) return null;
+      return {
+        dogId: dog.id,
+        dogName: dog.name,
+        turningAge: Math.max(0, todayYearNum - bY),
+        daysUntil,
+        isToday: daysUntil === 0,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  const branchDogsWithBirthdays =
+    tutorBranchIds.length > 0
+      ? await prisma.dog.findMany({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: { in: tutorBranchIds },
+            isActive: true,
+            birthDate: { not: null },
+          },
+          select: {
+            name: true,
+            breed: true,
+            birthDate: true,
+          },
+        })
+      : [];
+
+  const branchBirthdaysMural = branchDogsWithBirthdays
+    .map((dog) => {
+      if (!dog.birthDate) return null;
+      const bStr = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Sao_Paulo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(dog.birthDate);
+      const [, bM, bD] = bStr.split("-").map(Number);
+      if (bM !== todayMonthNum) return null;
+      const firstName = dog.name.trim().split(/\s+/)[0] || dog.name;
+      return {
+        firstName,
+        breed: dog.breed,
+        dayOfMonth: bD,
+        dayMonth: `${String(bD).padStart(2, "0")}/${String(bM).padStart(2, "0")}`,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => a.dayOfMonth - b.dayOfMonth || a.firstName.localeCompare(b.firstName))
+    .map(({ firstName, breed, dayMonth }) => ({ firstName, breed, dayMonth }));
 
   const [
     hotelStayRows,
@@ -726,6 +795,8 @@ export default async function TutorPortalPage() {
           unreadMessagesCount={unreadMessagesCount}
           replacementCredits={replacementCredits}
           replacementRequests={replacementRequests}
+          ownDogBirthdays={ownDogBirthdays}
+          branchBirthdaysMural={branchBirthdaysMural}
         />
       </main>
 

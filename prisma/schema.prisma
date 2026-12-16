@@ -320,6 +320,7 @@ model Dog {
   breed               String
   size                DogSize   @default(MEDIUM)
   birthDate           DateTime?
+  lastBirthdayGreetingYear Int?
   photoUrl            String?
   allergies           String?
   feedingInstructions String?

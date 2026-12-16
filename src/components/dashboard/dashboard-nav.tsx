@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
   Bath,
   BookOpenText,
   Bot,
@@ -34,6 +35,7 @@ export interface DashboardNavItem {
   badgeCount?: number;
   iconKey:
     | "overview"
+    | "intelligence"
     | "presence"
     | "checkin"
     | "checkout"
@@ -64,6 +66,7 @@ interface DashboardNavProps {
 
 const ICONS = {
   overview: LayoutDashboard,
+  intelligence: BarChart3,
   presence: CalendarCheck,
   checkin: LogIn,
   checkout: ClipboardCheck,

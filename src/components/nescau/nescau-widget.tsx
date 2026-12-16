@@ -24,6 +24,7 @@ interface NescauWidgetProps {
   tenantName?: string;
   isSuperAdmin?: boolean;
   canSeeDiagnostics?: boolean;
+  canSeeExecutiveChips?: boolean;
 }
 
 const QUICK_START_CHIPS = [
@@ -31,6 +32,13 @@ const QUICK_START_CHIPS = [
   "Planos e preços da creche",
   "Qual é a sua história?",
   "Curiosidade sobre lobos e cães",
+] as const;
+
+const EXECUTIVE_QUICK_CHIPS = [
+  "Resumo financeiro do mês",
+  "Picos de entrada e saída",
+  "Cães nos próximos feriados",
+  "Aniversariantes do mês",
 ] as const;
 
 interface BrowserSpeechRecognition {
@@ -60,6 +68,7 @@ export function NescauWidget({
   tenantName = "PetFlow",
   isSuperAdmin = false,
   canSeeDiagnostics = false,
+  canSeeExecutiveChips = false,
 }: NescauWidgetProps) {
   const showDiagnostics = canSeeDiagnostics || isSuperAdmin;
   const [isOpen, setIsOpen] = useState(false);
@@ -381,7 +390,10 @@ export function NescauWidget({
 
             {messages.length === 1 && !isLoading ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {QUICK_START_CHIPS.map((chip) => (
+                {(canSeeExecutiveChips && contextMode === "dashboard"
+                  ? [...EXECUTIVE_QUICK_CHIPS, ...QUICK_START_CHIPS]
+                  : QUICK_START_CHIPS
+                ).map((chip) => (
                   <button
                     key={chip}
                     type="button"

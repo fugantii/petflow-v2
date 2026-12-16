@@ -98,6 +98,15 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
     ...(isBatherOnly
       ? []
       : [{ href: "/dashboard", label: "Visão Geral", iconKey: "overview" as const }]),
+    ...(canOpsAdmin
+      ? [
+          {
+            href: "/dashboard/inteligencia",
+            label: "Inteligência",
+            iconKey: "intelligence" as const,
+          },
+        ]
+      : []),
     { href: "/dashboard/presenca", label: "Presença", iconKey: "presence" },
     ...(isBatherOnly
       ? []
@@ -405,6 +414,7 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
         contextMode="dashboard"
         tenantName={ctx.tenant?.name ?? "PetFlow"}
         isSuperAdmin={ctx.isSuperAdmin}
+        canSeeExecutiveChips={canFinHR}
         canSeeDiagnostics={
           ctx.isSuperAdmin ||
           ctx.role === "SUPER_ADMIN" ||

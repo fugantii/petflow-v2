@@ -52,6 +52,8 @@ export interface TvPresentDogItem {
   isHotel: boolean;
   date: string;
   checkInAt: string | null;
+  isBirthdayToday?: boolean;
+  turningAge?: number | null;
 }
 
 export interface TvPendingDoseItem {
@@ -94,6 +96,11 @@ export interface TvStatusPayload {
   presentDaycareDogs: TvPresentDogItem[];
   pendingDoses: TvPendingDoseItem[];
   mealSchedules: TvMealScheduleItem[];
+  todayBirthdayDogs: {
+    dogId: string;
+    dogName: string;
+    turningAge: number;
+  }[];
 }
 
 export async function getTvStatusData(
@@ -243,8 +250,29 @@ export async function getTvStatusData(
     calledToTvAt: b.calledToTvAt ? b.calledToTvAt.toISOString() : null,
   }));
 
+  const [, currentMonthStr, currentDayStr] = todaySP.split("-");
+  const currentYearNum = Number(todaySP.slice(0, 4));
+  const currentMonthNum = Number(currentMonthStr);
+  const currentDayNum = Number(currentDayStr);
+
   const presentDogs: TvPresentDogItem[] = presentAttendances.map((att) => {
     const isHotel = att.modality === "HOTEL";
+    let isBirthdayToday = false;
+    let turningAge: number | null = null;
+    if (att.dog.birthDate) {
+      const bFormatted = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Sao_Paulo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(att.dog.birthDate);
+      const [bY, bM, bD] = bFormatted.split("-").map(Number);
+      if (bM === currentMonthNum && bD === currentDayNum) {
+        isBirthdayToday = true;
+        turningAge = Math.max(0, currentYearNum - bY);
+      }
+    }
+
     return {
       attendanceId: att.id,
       dogId: att.dogId,
@@ -257,8 +285,18 @@ export async function getTvStatusData(
       isHotel,
       date: att.date,
       checkInAt: att.checkInAt ? att.checkInAt.toISOString() : null,
+      isBirthdayToday,
+      turningAge,
     };
   });
+
+  const todayBirthdayDogs = presentDogs
+    .filter((d) => d.isBirthdayToday)
+    .map((d) => ({
+      dogId: d.dogId,
+      dogName: d.dogName,
+      turningAge: d.turningAge ?? 0,
+    }));
 
   const presentHotelDogs = presentDogs.filter((d) => d.isHotel);
   const presentDaycareDogs = presentDogs.filter((d) => !d.isHotel);
@@ -345,5 +383,6 @@ export async function getTvStatusData(
     presentDaycareDogs,
     pendingDoses,
     mealSchedules,
+    todayBirthdayDogs,
   };
 }

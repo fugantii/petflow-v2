@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   Building2,
+  Cake,
   CalendarCheck,
   Dog,
   FileSignature,
@@ -10,6 +11,8 @@ import {
   Syringe,
   Wallet,
 } from "lucide-react";
+import { BirthdayGreetingButton } from "@/components/dashboard/birthday-greeting-button";
+import { getMonthlyBirthdays } from "@/lib/analytics";
 import { requireAuthContext } from "@/lib/auth-context";
 import { canManageOperationsAdmin } from "@/lib/permissions";
 import { getSaoPauloTodayDateString } from "@/lib/date";
@@ -71,6 +74,7 @@ export default async function DashboardPage() {
     unreadTutorMessagesCount,
     pendingHotelCount,
     pendingBathCount,
+    monthlyBirthdaysRes,
   ] = await Promise.all([
     prisma.attendance.count({
       where: {
@@ -182,6 +186,7 @@ export default async function DashboardPage() {
           },
         })
       : Promise.resolve(0),
+    getMonthlyBirthdays(ctx.tenantId, ctx.branchId, undefined, now),
   ]);
 
   const pendingOrdersCount = pendingHotelCount + pendingBathCount;
@@ -337,6 +342,78 @@ export default async function DashboardPage() {
             </Link>
           );
         })}
+      </div>
+
+      {/* Aniversariantes do Mês */}
+      <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FAF6F0] text-[#7C4A21]">
+              <Cake className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-[#3E2723]">
+                Aniversariantes de{" "}
+                {formatReferenceMonthLabel(currentMonth).split(" ")[0]}
+              </h3>
+              <p className="text-xs text-[#6D4C41]">
+                {monthlyBirthdaysRes.dogs.length === 0
+                  ? "Nenhum cão aniversariante cadastrado neste mês"
+                  : `${monthlyBirthdaysRes.dogs.length} cão(ães) celebrando idade nova este mês`}
+              </p>
+            </div>
+          </div>
+
+          {canManage ? (
+            <Link
+              href="/dashboard/inteligencia"
+              className="text-xs font-semibold text-[#7C4A21] hover:underline"
+            >
+              Ver todos em Inteligência →
+            </Link>
+          ) : null}
+        </div>
+
+        {monthlyBirthdaysRes.dogs.length > 0 ? (
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {monthlyBirthdaysRes.dogs.slice(0, 6).map((bDog) => (
+              <div
+                key={bDog.dogId}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#E6D9C8] bg-[#FAF6F0]/50 px-3.5 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-semibold text-[#3E2723]">
+                      {bDog.dogName}
+                    </span>
+                    {bDog.isToday ? (
+                      <span className="shrink-0 rounded-full bg-[#7C4A21] px-2 py-0.5 text-[10px] font-bold text-white">
+                        É hoje!
+                      </span>
+                    ) : bDog.isUpcoming7Days && bDog.daysUntil > 0 ? (
+                      <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        Em {bDog.daysUntil}d
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="truncate text-xs text-[#6D4C41]">
+                    Dia {String(bDog.dayOfMonth).padStart(2, "0")}/
+                    {String(bDog.month).padStart(2, "0")} • {bDog.turningAge}{" "}
+                    {bDog.turningAge === 1 ? "ano" : "anos"}
+                  </p>
+                </div>
+
+                {canManage && bDog.tutorId ? (
+                  <BirthdayGreetingButton
+                    dogId={bDog.dogId}
+                    dogName={bDog.dogName}
+                    alreadyGreeted={bDog.alreadyGreetedThisYear}
+                  />
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import {
+  getNescauExecutiveSummary,
+  type NescauExecutiveSummary,
+} from "@/lib/analytics";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
 import { BATH_SERVICE_DEFAULT_PRICES } from "@/lib/constants";
 import {
@@ -8,6 +12,7 @@ import {
   getSaoPauloTodayDateString,
   getWeekdayFromDateString,
 } from "@/lib/date";
+import { canManageFinancialAndHR } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -342,17 +347,110 @@ function formatHoursReply(data: BranchCommercialData): string {
   return `Horários da ${data.branchName}:\n\n• Café da manhã: ${data.breakfastTime}\n• Almoço: ${data.lunchTime}\n• Jantar: ${data.dinnerTime}\n• Fechamento: ${data.closingTime}\n• Retirada / Atraso: ${lateRule}`;
 }
 
+function buildExecutivePromptBlock(summary: NescauExecutiveSummary): string {
+  const f = summary.financial;
+  const holidaysText =
+    summary.upcomingHolidays.length > 0
+      ? summary.upcomingHolidays
+          .map(
+            (h) =>
+              `  - ${h.name} (${h.brDate}): ${h.hotelReserved}/${h.hotelCapacity} vagas de hotel (${h.occupancyPercent}%)`
+          )
+          .join("\n")
+      : "  - Nenhum feriado próximo mapeado.";
+
+  const todayBdays =
+    summary.birthdays.todayFirstNames.length > 0
+      ? summary.birthdays.todayFirstNames.join(", ")
+      : "nenhum hoje";
+  const upcomingBdays =
+    summary.birthdays.upcomingFirstNames.length > 0
+      ? summary.birthdays.upcomingFirstNames.join(", ")
+      : "nenhum nos próximos 7 dias";
+
+  return `INDICADORES GERENCIAIS AGREGADOS E ANONIMIZADOS DA FILIAL ATIVA (${summary.branchName} — ${summary.currentMonth}):
+- FINANCEIRO DO MÊS:
+  - Receita prevista: ${formatBRL(f.expectedRevenue)}
+  - Receita recebida (paga): ${formatBRL(f.receivedRevenue)}
+  - Em aberto / Inadimplência: ${formatBRL(f.openAmount)} (${f.delinquencyRate}%)
+  - Despesas + Folha paga: ${formatBRL(f.totalOutflows)}
+  - Saldo / Lucro líquido: ${formatBRL(f.netProfit)}
+  - Ticket médio por cão ativo: ${formatBRL(f.averageTicket)}
+  - Composição: ${f.compositionText}
+- FLUXO & HORÁRIOS DE PICO (Últimos 90 dias):
+  - Dia mais cheio: ${summary.flow.busiestWeekday}
+  - Dia mais ocioso: ${summary.flow.quietestWeekday}
+  - Horário de pico de entrada (check-in): ${summary.flow.peakCheckInHour}
+  - Horário de pico de saída (check-out): ${summary.flow.peakCheckOutHour}
+- PRÓXIMOS 3 FERIADOS (HOTEL):
+${holidaysText}
+- ANIVERSARIANTES DO MÊS (LGPD - apenas primeiro nome dos cães):
+  - Total no mês: ${summary.birthdays.totalInMonth}
+  - Hoje: ${todayBdays}
+  - Próximos 7 dias: ${upcomingBdays}`;
+}
+
 function buildFallbackReply(params: {
   question: string;
   commercial: BranchCommercialData;
   knowledgeItems: { category: string; title: string; content: string }[];
   calendar: ReturnType<typeof buildUpcomingCalendar>;
+  executiveSummary: NescauExecutiveSummary | null;
 }): string {
-  const { question, commercial, knowledgeItems, calendar } = params;
+  const { question, commercial, knowledgeItems, calendar, executiveSummary } =
+    params;
   const qNormalized = normalizeText(question);
   const dateHints = detectRelativeDatesInText(question, calendar);
   const datePrefix =
     dateHints.length > 0 ? `Confirmando a data: ${dateHints.join(" ")}\n\n` : "";
+
+  const asksFinancialAdmin =
+    /\b(financeiro|faturamento|receita|lucro|saldo|despesa|despesas|inadimplencia|ticket medio)\b/.test(
+      qNormalized
+    );
+  if (asksFinancialAdmin) {
+    if (!executiveSummary) {
+      return `Essas informações financeiras e gerenciais são restritas à administração da ${commercial.branchName}. Posso ajudar com os valores dos planos, horários ou rotina da creche! 🐾`;
+    }
+    const f = executiveSummary.financial;
+    return `Resumo financeiro de ${executiveSummary.currentMonth} na ${executiveSummary.branchName}:\n\n• Receita recebida: ${formatBRL(f.receivedRevenue)} (prevista: ${formatBRL(f.expectedRevenue)})\n• Em aberto / inadimplência: ${formatBRL(f.openAmount)} (${f.delinquencyRate}%)\n• Despesas + folha: ${formatBRL(f.totalOutflows)}\n• Saldo líquido: ${formatBRL(f.netProfit)}\n• Ticket médio por cão ativo: ${formatBRL(f.averageTicket)}\n• Composição: ${f.compositionText}`;
+  }
+
+  if (
+    executiveSummary &&
+    /\b(pico|picos|movimento|movimentado|ocioso|fluxo|entrada e saida|check in|check out)\b/.test(
+      qNormalized
+    )
+  ) {
+    return `Indicadores de fluxo e horários de pico na ${executiveSummary.branchName}:\n\n• Dia mais movimentado: ${executiveSummary.flow.busiestWeekday}\n• Dia mais ocioso (oportunidade): ${executiveSummary.flow.quietestWeekday}\n• Pico de entrada (check-in): ${executiveSummary.flow.peakCheckInHour}\n• Pico de saída (check-out): ${executiveSummary.flow.peakCheckOutHour}`;
+  }
+
+  if (executiveSummary && /\b(feriado|feriados)\b/.test(qNormalized)) {
+    const lines =
+      executiveSummary.upcomingHolidays.length > 0
+        ? executiveSummary.upcomingHolidays
+            .map(
+              (h) =>
+                `• ${h.name} (${h.brDate}): ${h.hotelReserved}/${h.hotelCapacity} vagas de hotel (${h.occupancyPercent}% ocupado)`
+            )
+            .join("\n")
+        : "• Nenhum feriado próximo encontrado.";
+    return `Radar dos próximos feriados na ${executiveSummary.branchName}:\n\n${lines}`;
+  }
+
+  if (
+    executiveSummary &&
+    /\b(aniversariante|aniversariantes|aniversario)\b/.test(qNormalized)
+  ) {
+    const b = executiveSummary.birthdays;
+    const todayText =
+      b.todayFirstNames.length > 0 ? b.todayFirstNames.join(", ") : "nenhum hoje";
+    const nextText =
+      b.upcomingFirstNames.length > 0
+        ? b.upcomingFirstNames.join(", ")
+        : "nenhum nos próximos 7 dias";
+    return `Aniversariantes do mês na ${executiveSummary.branchName}:\n\n• Total no mês: ${b.totalInMonth} cão(ães)\n• Hoje: ${todayText}\n• Próximos 7 dias: ${nextText}`;
+  }
 
   const hasPriceIntent =
     /\b(quanto|custa|custam|preco|precos|valor|valores|tabela|taxa|taxas|mensalidade|mensalidades|plano|planos|orcamento|investimento|cobranca|cobra|pagar)\b/.test(
@@ -721,6 +819,8 @@ export async function POST(request: Request) {
 
     const isTutorContext =
       ctx.role === "TUTOR" || (contextMode === "tutor" && ctx.isAlsoTutor);
+    const canExecutiveCopilot =
+      !isTutorContext && canManageFinancialAndHR(ctx);
 
     let effectiveBranchId = ctx.branchId;
 
@@ -813,6 +913,11 @@ export async function POST(request: Request) {
       ),
     };
 
+    const executiveSummary =
+      canExecutiveCopilot && branch
+        ? await getNescauExecutiveSummary(ctx.tenantId, branch.id, now)
+        : null;
+
     const apiKey =
       process.env.GEMINI_API_KEY?.trim() ||
       process.env.GOOGLE_AI_API_KEY?.trim();
@@ -825,6 +930,7 @@ export async function POST(request: Request) {
         commercial,
         knowledgeItems,
         calendar,
+        executiveSummary,
       });
       return NextResponse.json(
         {
@@ -852,6 +958,9 @@ export async function POST(request: Request) {
         : "Nenhum item específico cadastrado ainda.";
 
     const officialPricingBlock = buildOfficialPricingBlock(commercial);
+    const executiveBlock = executiveSummary
+      ? `\n\n${buildExecutivePromptBlock(executiveSummary)}`
+      : `\n\nRESTRIÇÃO DE PERFIL: Este usuário NÃO possui permissão financeira/gerencial. Se perguntar sobre faturamento, lucro, despesas, inadimplência ou indicadores financeiros da creche, responda educadamente que essas informações são restritas à administração.`;
 
     const systemInstruction = `Você é a nescAU, a mascote e assistente virtual oficial da PetFlow na unidade "${commercial.tenantName}" (filial "${commercial.branchName}").
 Idioma: Português do Brasil (pt-BR).
@@ -884,7 +993,7 @@ ${calendarText}
 ${officialPricingBlock}
 
 BASE DE CONHECIMENTO / FAQ DA UNIDADE:
-${knowledgeText}`;
+${knowledgeText}${executiveBlock}`;
 
     const contents = sanitizeGeminiContents(history, message);
 
@@ -929,6 +1038,7 @@ ${knowledgeText}`;
         commercial,
         knowledgeItems,
         calendar,
+        executiveSummary,
       });
       return NextResponse.json(
         {

@@ -52,6 +52,7 @@ export interface DogListItem {
   name: string;
   breed: string;
   size: DogSize;
+  birthDate: string | null;
   photoUrl: string | null;
   allergies: string | null;
   feedingInstructions: string | null;
@@ -94,6 +95,7 @@ export function DogsClient({
   const [name, setName] = useState("");
   const [breed, setBreed] = useState("");
   const [size, setSize] = useState<DogSize>("MEDIUM");
+  const [birthDate, setBirthDate] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [allergies, setAllergies] = useState("");
   const [fixedWeekdays, setFixedWeekdays] = useState<number[]>([]);
@@ -119,6 +121,7 @@ export function DogsClient({
     setName("");
     setBreed("");
     setSize("MEDIUM");
+    setBirthDate("");
     setPhotoUrl("");
     setAllergies("");
     setFixedWeekdays([]);
@@ -136,6 +139,7 @@ export function DogsClient({
     setName(dog.name);
     setBreed(dog.breed);
     setSize(dog.size);
+    setBirthDate(dog.birthDate ?? "");
     setPhotoUrl(dog.photoUrl ?? "");
     setAllergies(dog.allergies ?? "");
     setFixedWeekdays(dog.fixedWeekdays);
@@ -172,6 +176,7 @@ export function DogsClient({
         name,
         breed,
         size,
+        birthDate: birthDate || null,
         photoUrl,
         allergies,
         fixedWeekdays,
@@ -519,7 +524,18 @@ export function DogsClient({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                    Data de Nascimento (opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={birthDate}
+                    onChange={(e) => setBirthDate(e.target.value)}
+                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+                  />
+                </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
                     URL da Foto (avatar circular)

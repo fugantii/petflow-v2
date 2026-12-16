@@ -339,6 +339,7 @@ async function main() {
     hasBreakfast?: boolean;
     hasLunch?: boolean;
     hasDinner?: boolean;
+    birthDate?: Date;
     allergies?: string;
     feedingInstructions?: string;
   }
@@ -374,6 +375,7 @@ async function main() {
           name: "Pipoca",
           breed: "SRD",
           size: DogSize.MEDIUM,
+          birthDate: spDateTime("2023-12-16", "12:00"),
           fixedWeekdays: [1, 3, 5],
           hasBreakfast: false,
           hasLunch: true,
@@ -385,6 +387,7 @@ async function main() {
           name: "Paçoca",
           breed: "Beagle",
           size: DogSize.MEDIUM,
+          birthDate: spDateTime("2022-04-12", "12:00"),
           fixedWeekdays: [1, 3, 5],
           hasBreakfast: false,
           hasLunch: true,
@@ -409,6 +412,7 @@ async function main() {
           name: "Thor",
           breed: "Golden Retriever",
           size: DogSize.LARGE,
+          birthDate: spDateTime("2022-12-20", "12:00"),
           fixedWeekdays: [1, 2, 3, 4, 5],
           hasBreakfast: true,
           hasLunch: true,
@@ -421,6 +425,7 @@ async function main() {
           name: "Maya",
           breed: "Border Collie",
           size: DogSize.LARGE,
+          birthDate: spDateTime("2021-08-05", "12:00"),
           fixedWeekdays: [1, 2, 3, 4, 5],
           hasBreakfast: false,
           hasLunch: true,
@@ -445,6 +450,7 @@ async function main() {
           name: "Amora",
           breed: "Shih-Tzu",
           size: DogSize.SMALL,
+          birthDate: spDateTime("2024-12-24", "12:00"),
           fixedWeekdays: [2, 4],
           hasBreakfast: true,
           hasLunch: true,
@@ -490,6 +496,7 @@ async function main() {
           name: "Luke",
           breed: "Spitz Alemão",
           size: DogSize.SMALL,
+          birthDate: spDateTime("2021-12-28", "12:00"),
           fixedWeekdays: [1, 2, 4],
           hasBreakfast: false,
           hasLunch: true,
@@ -514,6 +521,7 @@ async function main() {
           name: "Fred",
           breed: "Dachshund",
           size: DogSize.SMALL,
+          birthDate: spDateTime("2022-12-18", "12:00"),
           fixedWeekdays: [1, 3, 5],
           hasBreakfast: false,
           hasLunch: true,
@@ -727,6 +735,7 @@ async function main() {
           name: d.name,
           breed: d.breed,
           size: d.size,
+          birthDate: d.birthDate ?? null,
           hasBreakfast: d.hasBreakfast ?? false,
           hasLunch: d.hasLunch ?? true,
           hasDinner: d.hasDinner ?? false,
@@ -1115,27 +1124,104 @@ async function main() {
     ],
   });
 
-  // 8B. Reserva pendente de Hotel para demonstrar badge em Pedidos
-  await prisma.hotelReservation.create({
-    data: {
-      id: "seed-hotel-pending-bolinha",
-      tenantId: tenant.id,
-      branchId: pauloFranco.id,
-      dogId: "seed-dog-bolinha",
-      tutorId: "seed-tutor-03",
-      checkInDate: spDateTime(getSaoPauloToday(tomorrowDate), "09:00"),
-      checkOutDate: spDateTime(getSaoPauloToday(inThreeDaysDate), "09:00"),
-      expectedCheckInTime: "09:00",
-      expectedCheckOutTime: "09:00",
-      estimatedDays: 2,
-      estimatedExtraHours: 0,
-      dailyRate: 140,
-      extraHourRate: 25,
-      dailyCapApplied: false,
-      status: HotelReservationStatus.PENDING,
-      notes: "Solicitação de hospedagem para o próximo fim de semana (demo).",
-    },
+  // 8B. Reserva pendente de Hotel para demonstrar badge em Pedidos + Reservas de Feriados (Natal/Ano Novo)
+  await prisma.hotelReservation.createMany({
+    data: [
+      {
+        id: "seed-hotel-pending-bolinha",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        dogId: "seed-dog-bolinha",
+        tutorId: "seed-tutor-03",
+        checkInDate: spDateTime(getSaoPauloToday(tomorrowDate), "09:00"),
+        checkOutDate: spDateTime(getSaoPauloToday(inThreeDaysDate), "09:00"),
+        expectedCheckInTime: "09:00",
+        expectedCheckOutTime: "09:00",
+        estimatedDays: 2,
+        estimatedExtraHours: 0,
+        dailyRate: 140,
+        extraHourRate: 25,
+        dailyCapApplied: false,
+        status: HotelReservationStatus.PENDING,
+        notes: "Solicitação de hospedagem para o próximo fim de semana (demo).",
+      },
+      {
+        id: "seed-hotel-natal-thor",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        dogId: "seed-dog-thor",
+        tutorId: "seed-tutor-02",
+        checkInDate: spDateTime("2026-12-23", "09:00"),
+        checkOutDate: spDateTime("2026-12-27", "18:00"),
+        expectedCheckInTime: "09:00",
+        expectedCheckOutTime: "18:00",
+        estimatedDays: 4,
+        estimatedExtraHours: 0,
+        dailyRate: 140,
+        extraHourRate: 25,
+        dailyCapApplied: false,
+        status: HotelReservationStatus.CONFIRMED,
+        notes: "Hospedagem confirmada para o Natal.",
+      },
+      {
+        id: "seed-hotel-anonovo-pipoca",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        dogId: "seed-dog-pipoca",
+        tutorId: "seed-tutor-01",
+        checkInDate: spDateTime("2026-12-30", "08:30"),
+        checkOutDate: spDateTime("2027-01-03", "17:00"),
+        expectedCheckInTime: "08:30",
+        expectedCheckOutTime: "17:00",
+        estimatedDays: 4,
+        estimatedExtraHours: 0,
+        dailyRate: 140,
+        extraHourRate: 25,
+        dailyCapApplied: false,
+        status: HotelReservationStatus.CONFIRMED,
+        notes: "Hospedagem confirmada para o Réveillon / Ano Novo.",
+      },
+    ],
   });
+
+  // 8C. Histórico de presenças dos últimos 30 dias (fluxo semanal e horários de pico)
+  const historyDogPool = [
+    { id: "seed-dog-pipoca", inTime: "08:15", outTime: "17:45" },
+    { id: "seed-dog-pacoca", inTime: "08:35", outTime: "18:10" },
+    { id: "seed-dog-thor", inTime: "07:50", outTime: "18:20" },
+    { id: "seed-dog-maya", inTime: "09:10", outTime: "17:30" },
+    { id: "seed-dog-amora", inTime: "09:30", outTime: "16:45" },
+    { id: "seed-dog-mel", inTime: "08:45", outTime: "18:05" },
+  ];
+
+  const historicalAttendances = [];
+  for (let daysAgo = 1; daysAgo <= 30; daysAgo += 1) {
+    const d = new Date(now.getTime() - daysAgo * 24 * 60 * 60 * 1000);
+    const dStr = getSaoPauloToday(d);
+    const wd = new Date(`${dStr}T12:00:00-03:00`).getUTCDay();
+    if (wd === 0) continue; // Domingo fechado para creche
+    const countForDay =
+      wd === 3 ? 6 : wd === 2 || wd === 4 ? 5 : wd === 1 || wd === 5 ? 4 : 2;
+    for (let i = 0; i < countForDay; i += 1) {
+      const dog = historyDogPool[i % historyDogPool.length];
+      historicalAttendances.push({
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        dogId: dog.id,
+        date: dStr,
+        modality: AttendanceModality.DAYCARE,
+        status: AttendanceStatus.CHECKED_OUT,
+        checkInAt: spDateTime(dStr, dog.inTime),
+        checkOutAt: spDateTime(dStr, dog.outTime),
+        breakfastEnabled: false,
+        lunchEnabled: true,
+        dinnerEnabled: false,
+      });
+    }
+  }
+  if (historicalAttendances.length > 0) {
+    await prisma.attendance.createMany({ data: historicalAttendances });
+  }
 
   // 9. Comunicação (1 Comunicado Geral + 1 Recado Interno + 1 Mensagem Direta Não Lida de Tutor)
   const danyUser = createdStaffByEmail.get("dany@happydog-homolog.com.br")!;

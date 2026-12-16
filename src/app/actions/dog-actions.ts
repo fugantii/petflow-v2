@@ -38,6 +38,7 @@ const saveDogSchema = z.object({
   name: z.string().trim().min(1, "Informe o nome do cão."),
   breed: z.string().trim().min(1, "Informe a raça do cão."),
   size: z.nativeEnum(DogSize),
+  birthDate: z.string().trim().optional().nullable(),
   photoUrl: z.string().trim().optional(),
   allergies: z.string().trim().optional(),
   fixedWeekdays: z.array(z.number().int().min(1).max(6)).default([]),
@@ -111,6 +112,19 @@ export async function saveDogAction(
     (a, b) => a - b
   );
 
+  let parsedBirthDate: Date | null = null;
+  if (data.birthDate) {
+    const cleanDate = data.birthDate.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      return { ok: false, message: "Data de nascimento inválida." };
+    }
+    const dt = new Date(`${cleanDate}T12:00:00-03:00`);
+    if (Number.isNaN(dt.getTime())) {
+      return { ok: false, message: "Data de nascimento inválida." };
+    }
+    parsedBirthDate = dt;
+  }
+
   if (!data.id) {
     const createdDog = await prisma.$transaction(async (tx) => {
       const dog = await tx.dog.create({
@@ -120,6 +134,7 @@ export async function saveDogAction(
           name: data.name,
           breed: data.breed,
           size: data.size,
+          birthDate: parsedBirthDate,
           photoUrl: photoCheck.value,
           allergies: data.allergies || null,
           fixedWeekdays: uniqueWeekdays,
@@ -197,6 +212,7 @@ export async function saveDogAction(
         name: data.name,
         breed: data.breed,
         size: data.size,
+        birthDate: parsedBirthDate,
         photoUrl: photoCheck.value,
         allergies: data.allergies || null,
         fixedWeekdays: uniqueWeekdays,

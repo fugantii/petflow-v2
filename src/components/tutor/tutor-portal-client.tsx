@@ -7,6 +7,7 @@ import {
   Bath,
   BedDouble,
   BookOpenText,
+  Cake,
   CalendarDays,
   Car,
   Check,
@@ -252,6 +253,18 @@ interface TutorPortalClientProps {
   unreadMessagesCount?: number;
   replacementCredits?: TutorReplacementCreditSummary[];
   replacementRequests?: TutorReplacementRequestSummary[];
+  ownDogBirthdays?: {
+    dogId: string;
+    dogName: string;
+    turningAge: number;
+    daysUntil: number;
+    isToday: boolean;
+  }[];
+  branchBirthdaysMural?: {
+    firstName: string;
+    breed: string;
+    dayMonth: string;
+  }[];
 }
 
 const LEDGER_CATEGORY_LABELS: Record<LedgerCategory, string> = {
@@ -338,6 +351,8 @@ export function TutorPortalClient({
   unreadMessagesCount = 0,
   replacementCredits = [],
   replacementRequests = [],
+  ownDogBirthdays = [],
+  branchBirthdaysMural = [],
 }: TutorPortalClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -1016,6 +1031,59 @@ export function TutorPortalClient({
         <div className="flex items-center gap-2.5 rounded-2xl border border-[#E6D9C8] bg-[#FFF8E6] px-4 py-3 text-sm font-medium text-[#8A5A00]">
           <ShieldCheck className="h-4 w-4 shrink-0" />
           Benefício Sócio/Equipe ativo: seus cães possuem isenção de cobrança (Custo Zero) para Creche, Hotel e Banho.
+        </div>
+      ) : null}
+
+      {ownDogBirthdays.length > 0 ? (
+        <div className="rounded-2xl border-2 border-[#7C4A21]/40 bg-[#FFF8EE] p-4 shadow-xs">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+              <Cake className="h-5 w-5" />
+            </div>
+            <div className="space-y-1">
+              {ownDogBirthdays.map((b) => (
+                <p
+                  key={b.dogId}
+                  className="text-sm font-semibold text-[#3E2723]"
+                >
+                  {b.isToday
+                    ? `🎉 Parabéns, ${b.dogName}! Hoje comemoramos os ${b.turningAge} ${
+                        b.turningAge === 1 ? "aninho" : "aninhos"
+                      } com muito carinho na ${tenantName}! 🐾🎂`
+                    : `🎂 Falta${b.daysUntil === 1 ? "" : "m"} ${
+                        b.daysUntil
+                      } ${b.daysUntil === 1 ? "dia" : "dias"} para o aniversário de ${
+                        b.turningAge
+                      } ${b.turningAge === 1 ? "ano" : "anos"} do(a) ${
+                        b.dogName
+                      }!`}
+                </p>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {branchBirthdaysMural.length > 0 ? (
+        <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-4 shadow-xs">
+          <div className="mb-2.5 flex items-center gap-2">
+            <Cake className="h-4 w-4 text-[#7C4A21]" />
+            <h3 className="text-sm font-semibold text-[#3E2723]">
+              Aniversariantes do Mês na Creche
+            </h3>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {branchBirthdaysMural.map((item, idx) => (
+              <span
+                key={`${item.firstName}-${item.dayMonth}-${idx}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E6D9C8] bg-[#FAF6F0] px-3 py-1 text-xs text-[#3E2723]"
+              >
+                <strong className="text-[#7C4A21]">{item.dayMonth}</strong>
+                <span>{item.firstName}</span>
+                <span className="text-[#6D4C41]">({item.breed})</span>
+              </span>
+            ))}
+          </div>
         </div>
       ) : null}
 

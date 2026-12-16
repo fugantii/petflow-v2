@@ -72,6 +72,7 @@ export default async function CaesPage() {
     name: d.name,
     breed: d.breed,
     size: d.size,
+    birthDate: d.birthDate ? d.birthDate.toISOString().slice(0, 10) : null,
     photoUrl: d.photoUrl,
     allergies: d.allergies,
     feedingInstructions: d.feedingInstructions,
