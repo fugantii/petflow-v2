@@ -44,51 +44,62 @@ export default async function PresencePage({
   const activeView: "daily" | "weekly" | "monthly" =
     sp.view === "weekly" || sp.view === "monthly" ? sp.view : "daily";
 
-  const branch = await prisma.branch.findFirst({
-    where: { id: ctx.branchId, tenantId: ctx.tenantId },
-    select: {
-      maxDaycareCapacity: true,
-      maxHotelCapacity: true,
-    },
-  });
-
-  const maxDaycareCapacity = branch?.maxDaycareCapacity ?? 30;
-  const maxHotelCapacity = branch?.maxHotelCapacity ?? 15;
-
   const weekday = getWeekdayFromDateString(selectedDate);
   const { startOfDay, endOfDay } = getSaoPauloDayBounds(selectedDate);
 
   const { startOfDay: todayStart, endOfDay: todayEnd } =
     getSaoPauloDayBounds(todaySP);
 
+  const attendanceSelect = {
+    id: true,
+    dogId: true,
+    modality: true,
+    status: true,
+    date: true,
+    checkInAt: true,
+    checkOutAt: true,
+    belongings: true,
+    checkoutBelongingsConfirmed: true,
+    dog: {
+      select: {
+        name: true,
+        breed: true,
+        photoUrl: true,
+        tutorLinks: {
+          select: {
+            tutor: { select: { name: true, phone: true } },
+          },
+          orderBy: [{ isPrimary: "desc" as const }],
+        },
+      },
+    },
+    _count: {
+      select: { medicationItems: true },
+    },
+  };
+
   const [
+    branch,
     dateAttendances,
     carryOverHotelAttendances,
     activeDogs,
     dayReservations,
     rawPickupNotices,
   ] = await Promise.all([
+    prisma.branch.findFirst({
+      where: { id: ctx.branchId, tenantId: ctx.tenantId },
+      select: {
+        maxDaycareCapacity: true,
+        maxHotelCapacity: true,
+      },
+    }),
     prisma.attendance.findMany({
       where: {
         tenantId: ctx.tenantId,
         branchId: ctx.branchId,
         date: selectedDate,
       },
-      include: {
-        dog: {
-          include: {
-            tutorLinks: {
-              include: {
-                tutor: { select: { name: true, phone: true } },
-              },
-              orderBy: [{ isPrimary: "desc" }],
-            },
-          },
-        },
-        _count: {
-          select: { medicationItems: true },
-        },
-      },
+      select: attendanceSelect,
       orderBy: [{ checkInAt: "desc" }, { id: "desc" }],
     }),
     selectedDate <= todaySP
@@ -100,21 +111,7 @@ export default async function PresencePage({
             status: "PRESENT",
             date: { lt: selectedDate },
           },
-          include: {
-            dog: {
-              include: {
-                tutorLinks: {
-                  include: {
-                    tutor: { select: { name: true, phone: true } },
-                  },
-                  orderBy: [{ isPrimary: "desc" }],
-                },
-              },
-            },
-            _count: {
-              select: { medicationItems: true },
-            },
-          },
+          select: attendanceSelect,
           orderBy: [{ checkInAt: "desc" }, { id: "desc" }],
         })
       : Promise.resolve([]),
@@ -124,9 +121,14 @@ export default async function PresencePage({
         branchId: ctx.branchId,
         isActive: true,
       },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        breed: true,
+        photoUrl: true,
+        fixedWeekdays: true,
         tutorLinks: {
-          include: {
+          select: {
             tutor: { select: { name: true, phone: true } },
           },
           orderBy: [{ isPrimary: "desc" }],
@@ -151,7 +153,14 @@ export default async function PresencePage({
         dismissedAt: null,
         createdAt: { gte: todayStart, lte: todayEnd },
       },
-      include: {
+      select: {
+        id: true,
+        estimatedTime: true,
+        arrivedAtGate: true,
+        arrivedAtGateAt: true,
+        viaGps: true,
+        createdAt: true,
+        dogIds: true,
         tutor: { select: { name: true, phone: true } },
       },
       orderBy: [
@@ -161,6 +170,9 @@ export default async function PresencePage({
       ],
     }),
   ]);
+
+  const maxDaycareCapacity = branch?.maxDaycareCapacity ?? 30;
+  const maxHotelCapacity = branch?.maxHotelCapacity ?? 15;
 
   const dailyItems: PresenceItem[] = [];
   const handledDogIds = new Set<string>();

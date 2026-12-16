@@ -59,7 +59,10 @@ interface OperationsAlertsPayload {
   escalatedMeals: DueMealAlert[];
 }
 
-const POLL_INTERVAL_MS = 30_000;
+const POLL_INTERVAL_MS = 45_000;
+const MIN_REFETCH_GAP_MS = 15_000;
+let lastAlertFetchAt = 0;
+let lastAlertBranchId: string | null = null;
 const SILENCED_STORAGE_KEY = "petflow_silenced_operational_alerts_v1";
 
 function loadSilencedSet(): Set<string> {
@@ -152,7 +155,7 @@ export function MedicationAndMealAlertMonitor({
     });
   }, []);
 
-  const fetchAlerts = useCallback(async () => {
+  const fetchAlerts = useCallback(async (force = false) => {
     if (
       typeof document !== "undefined" &&
       document.visibilityState !== "visible"
@@ -160,7 +163,18 @@ export function MedicationAndMealAlertMonitor({
       return;
     }
 
+    const now = Date.now();
+    if (
+      !force &&
+      lastAlertBranchId === branchId &&
+      now - lastAlertFetchAt < MIN_REFETCH_GAP_MS
+    ) {
+      return;
+    }
+
     try {
+      lastAlertFetchAt = now;
+      lastAlertBranchId = branchId;
       const res = await fetch("/api/alerts/operations", { cache: "no-store" });
       if (!res.ok) return;
       const body = (await res.json()) as OperationsAlertsPayload;
@@ -168,14 +182,14 @@ export function MedicationAndMealAlertMonitor({
     } catch {
       // Silencia erros transitórios de rede durante polling
     }
-  }, []);
+  }, [branchId]);
 
   useEffect(() => {
     void fetchAlerts();
 
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === "visible") {
-        void fetchAlerts();
+        void fetchAlerts(true);
       }
     }, POLL_INTERVAL_MS);
 
@@ -186,7 +200,7 @@ export function MedicationAndMealAlertMonitor({
     };
 
     const handleManualRefresh = () => {
-      void fetchAlerts();
+      void fetchAlerts(true);
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);

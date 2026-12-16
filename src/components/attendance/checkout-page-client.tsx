@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BedDouble,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   Clock,
   Dog as DogIcon,
@@ -17,6 +19,7 @@ import {
   Sun,
 } from "lucide-react";
 import type { AttendanceModality, AttendanceStatus } from "@prisma/client";
+import { closeStaleDaycareAttendanceAction } from "@/app/actions/attendance-actions";
 import { CheckinSheetModal } from "@/components/attendance/checkin-sheet-modal";
 import { CheckoutConfirmationModal } from "@/components/attendance/checkout-confirmation-modal";
 import { ATTENDANCE_MODALITY_LABELS } from "@/lib/constants";
@@ -42,18 +45,31 @@ export interface CheckoutQueueItem {
 
 interface CheckoutPageClientProps {
   presentItems: CheckoutQueueItem[];
+  staleDaycareItems?: CheckoutQueueItem[];
   checkedOutTodayItems: CheckoutQueueItem[];
 }
 
 export function CheckoutPageClient({
   presentItems,
+  staleDaycareItems = [],
   checkedOutTodayItems,
 }: CheckoutPageClientProps) {
   const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const [search, setSearch] = useState("");
   const [checkoutId, setCheckoutId] = useState<string | null>(null);
   const [sheetId, setSheetId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  function handleCloseStale(item: CheckoutQueueItem) {
+    startTransition(async () => {
+      const res = await closeStaleDaycareAttendanceAction(item.id);
+      if (res.ok) {
+        setFeedback(res.message);
+        router.refresh();
+      }
+    });
+  }
 
   const filteredPresent = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -267,6 +283,57 @@ export function CheckoutPageClient({
             ))}
           </div>
         </section>
+      ) : null}
+
+      {/* Pendências de saída de creche de dias anteriores */}
+      {staleDaycareItems.length > 0 ? (
+        <details className="group rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-amber-900">
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-700" />
+              Pendências de saída de dias anteriores ({staleDaycareItems.length})
+            </span>
+            <ChevronDown className="h-4 w-4 text-amber-700 transition group-open:rotate-180" />
+          </summary>
+
+          <p className="mt-2 text-xs text-amber-800">
+            Check-ins de creche de dias anteriores que ficaram sem registro de saída. Encerre para regularizar o histórico sem afetar a operação de hoje.
+          </p>
+
+          <div className="mt-3 space-y-2">
+            {staleDaycareItems.map((item) => {
+              const shortDate = formatShortDateBR(item.date);
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#3E2723]">
+                      {item.dogName}{" "}
+                      <span className="text-xs font-normal text-[#6D4C41]">
+                        ({shortDate})
+                      </span>
+                    </p>
+                    <p className="text-xs text-[#6D4C41]">
+                      Tutor: {item.tutorName || "Não informado"} • Entrada às{" "}
+                      {formatTimeSP(item.checkInAt)}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleCloseStale(item)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-100/80 px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-200/80 disabled:opacity-50"
+                  >
+                    Encerrar pendência de {shortDate}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </details>
       ) : null}
 
       <CheckinSheetModal

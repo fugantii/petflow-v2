@@ -406,6 +406,8 @@ model Attendance {
   medicationDoseLogs StayMedicationDoseLog[]
 
   @@index([tenantId, branchId, date])
+  @@index([tenantId, branchId, date, status])
+  @@index([tenantId, branchId, status, checkOutAt])
 }
 
 model StayMedicationItem {
@@ -454,6 +456,7 @@ model StayMedicationDoseLog {
 
   @@unique([medicationItemId, scheduledDate, scheduledTime])
   @@index([tenantId, branchId, scheduledDate])
+  @@index([scheduledDate, administeredAt])
 }
 
 // ============================================================================
@@ -502,6 +505,7 @@ model BathAppointment {
   tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, branchId, scheduledDate])
+  @@index([tenantId, branchId, scheduledDate, status])
 }
 
 model PickupNotice {
@@ -569,6 +573,7 @@ model LedgerEntry {
   dog    Dog?   @relation(fields: [dogId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, branchId, referenceMonth])
+  @@index([tenantId, branchId, referenceMonth, status])
 }
 
 model ExpenseEntry {
@@ -615,6 +620,7 @@ model StaffPayrollRecord {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, branchId, referenceMonth])
+  @@index([tenantId, branchId, referenceMonth, status])
 }
 
 model StoreProduct {

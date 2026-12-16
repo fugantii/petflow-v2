@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { PlanType, UserRole } from "@prisma/client";
@@ -49,7 +50,8 @@ export interface ScopedAuthContext extends AuthContext {
   activeBranch: AuthBranchSummary;
 }
 
-export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
+export const resolveAuthContextOrNull = cache(
+  async (): Promise<AuthContext | null> => {
   const session = await auth();
   if (!session?.user?.id) {
     return null;
@@ -118,32 +120,33 @@ export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
     };
   }
 
-  const tenant = await prisma.tenant.findUnique({
-    where: { id: targetTenantId },
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      logoUrl: true,
-      plan: true,
-      activeModules: true,
-      isActive: true,
-    },
-  });
+  const [tenant, allBranches] = await Promise.all([
+    prisma.tenant.findUnique({
+      where: { id: targetTenantId },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        logoUrl: true,
+        plan: true,
+        activeModules: true,
+        isActive: true,
+      },
+    }),
+    prisma.branch.findMany({
+      where: { tenantId: targetTenantId },
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        closingTime: true,
+      },
+    }),
+  ]);
 
   if (!tenant || (!tenant.isActive && !isSuperAdmin)) {
     return null;
   }
-
-  const allBranches = await prisma.branch.findMany({
-    where: { tenantId: tenant.id },
-    orderBy: { name: "asc" },
-    select: {
-      id: true,
-      name: true,
-      closingTime: true,
-    },
-  });
 
   const allowedBranches =
     !isSuperAdmin && user.allowedBranchIds.length > 0
@@ -187,7 +190,7 @@ export async function resolveAuthContextOrNull(): Promise<AuthContext | null> {
     activeBranch,
     allowedBranches,
   };
-}
+});
 
 export async function requireAuthContext(): Promise<AuthContext> {
   const ctx = await resolveAuthContextOrNull();

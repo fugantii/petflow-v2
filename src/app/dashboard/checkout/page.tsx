@@ -9,6 +9,34 @@ import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
+const checkoutAttendanceSelect = {
+  id: true,
+  dogId: true,
+  modality: true,
+  status: true,
+  date: true,
+  checkInAt: true,
+  checkOutAt: true,
+  belongings: true,
+  checkoutConfirmedByName: true,
+  dog: {
+    select: {
+      name: true,
+      breed: true,
+      photoUrl: true,
+      tutorLinks: {
+        select: {
+          tutor: { select: { name: true, phone: true } },
+        },
+        orderBy: [{ isPrimary: "desc" as const }],
+      },
+    },
+  },
+  _count: {
+    select: { medicationItems: true },
+  },
+};
+
 export default async function CheckoutPage() {
   const ctx = await requireAuthContext();
   if (ctx.role === "TUTOR") {
@@ -26,7 +54,7 @@ export default async function CheckoutPage() {
 
   const todaySP = getSaoPauloTodayDateString();
 
-  const [presentRows, checkedOutRows] = await Promise.all([
+  const [presentRows, staleDaycareRows, checkedOutRows] = await Promise.all([
     prisma.attendance.findMany({
       where: {
         tenantId: ctx.tenantId,
@@ -34,23 +62,26 @@ export default async function CheckoutPage() {
         status: "PRESENT",
         checkInAt: { not: null },
         checkOutAt: null,
+        OR: [
+          { modality: "HOTEL", date: { lte: todaySP } },
+          { modality: { not: "HOTEL" }, date: todaySP },
+        ],
       },
-      include: {
-        dog: {
-          include: {
-            tutorLinks: {
-              include: {
-                tutor: { select: { name: true, phone: true } },
-              },
-              orderBy: [{ isPrimary: "desc" }],
-            },
-          },
-        },
-        _count: {
-          select: { medicationItems: true },
-        },
-      },
+      select: checkoutAttendanceSelect,
       orderBy: [{ checkInAt: "desc" }],
+    }),
+    prisma.attendance.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        branchId: ctx.branchId,
+        status: "PRESENT",
+        checkInAt: { not: null },
+        checkOutAt: null,
+        modality: { not: "HOTEL" },
+        date: { lt: todaySP },
+      },
+      select: checkoutAttendanceSelect,
+      orderBy: [{ date: "desc" }, { checkInAt: "desc" }],
     }),
     prisma.attendance.findMany({
       where: {
@@ -59,21 +90,7 @@ export default async function CheckoutPage() {
         status: "CHECKED_OUT",
         date: todaySP,
       },
-      include: {
-        dog: {
-          include: {
-            tutorLinks: {
-              include: {
-                tutor: { select: { name: true, phone: true } },
-              },
-              orderBy: [{ isPrimary: "desc" }],
-            },
-          },
-        },
-        _count: {
-          select: { medicationItems: true },
-        },
-      },
+      select: checkoutAttendanceSelect,
       orderBy: [{ checkOutAt: "desc" }],
     }),
   ]);
@@ -104,6 +121,7 @@ export default async function CheckoutPage() {
   return (
     <CheckoutPageClient
       presentItems={presentRows.map(mapRow)}
+      staleDaycareItems={staleDaycareRows.map(mapRow)}
       checkedOutTodayItems={checkedOutRows.map(mapRow)}
     />
   );

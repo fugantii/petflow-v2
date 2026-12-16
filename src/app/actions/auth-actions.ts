@@ -60,6 +60,12 @@ export async function loginAction(
   } catch (error) {
     if (error instanceof AuthError) {
       if (error.type === "CredentialsSignin") {
+        if ("code" in error && error.code === "inactive_account") {
+          return {
+            error:
+              "Sua conta está desativada. Entre em contato com o administrador da plataforma.",
+          };
+        }
         return { error: "E-mail ou senha inválidos para esta unidade." };
       }
       return { error: "Não foi possível autenticar. Tente novamente." };

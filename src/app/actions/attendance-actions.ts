@@ -835,3 +835,60 @@ export async function performCheckoutAction(
     attendanceId: attendance.id,
   };
 }
+
+export async function closeStaleDaycareAttendanceAction(
+  attendanceId: string
+): Promise<AttendanceActionResult> {
+  const ctx = await requireScopedAuthContext();
+  if (ctx.role === "TUTOR") {
+    return { ok: false, message: "Sem permissão para regularizar pendências." };
+  }
+
+  const todaySP = getSaoPauloTodayDateString();
+  const attendance = await prisma.attendance.findFirst({
+    where: {
+      id: attendanceId,
+      tenantId: ctx.tenantId,
+      branchId: ctx.branchId,
+      modality: { not: "HOTEL" },
+      date: { lt: todaySP },
+      status: "PRESENT",
+      checkInAt: { not: null },
+      checkOutAt: null,
+    },
+    select: {
+      id: true,
+      date: true,
+      dog: { select: { name: true } },
+    },
+  });
+
+  if (!attendance) {
+    return {
+      ok: false,
+      message: "Pendência de check-out não encontrada ou já regularizada.",
+    };
+  }
+
+  const now = new Date();
+  await prisma.attendance.update({
+    where: { id: attendance.id },
+    data: {
+      status: "CHECKED_OUT",
+      checkOutAt: now,
+      checkoutBelongingsConfirmed: true,
+      checkoutConfirmedByName: ctx.name,
+      checkoutConfirmedAt: now,
+    },
+  });
+
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/checkout");
+  revalidatePath("/dashboard/presenca");
+
+  return {
+    ok: true,
+    message: `Pendência de ${attendance.dog.name} regularizada com sucesso.`,
+    attendanceId: attendance.id,
+  };
+}

@@ -1,9 +1,13 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { authConfig } from "@/auth.config";
 import { prisma } from "@/lib/prisma";
+
+class InactiveAccountError extends CredentialsSignin {
+  code = "inactive_account";
+}
 
 const credentialsSchema = z.object({
   email: z.string().email(),
@@ -44,7 +48,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           },
         });
 
-        if (!user || !user.isActive) {
+        if (!user) {
           return null;
         }
 
@@ -63,6 +67,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const passwordMatches = await bcrypt.compare(password, user.passwordHash);
         if (!passwordMatches) {
           return null;
+        }
+
+        if (!user.isActive) {
+          throw new InactiveAccountError();
         }
 
         return {

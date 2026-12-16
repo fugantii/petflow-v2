@@ -234,6 +234,14 @@ export function SuperAdminConsole({
             </Link>
 
             <Link
+              href="/super-admin/usuarios"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3.5 py-2 text-sm font-medium text-[#3E2723] transition hover:bg-[#EFE6DA]"
+            >
+              <Users className="h-4 w-4 text-[#7C4A21]" />
+              Usuários Super-Admin &amp; Minha Senha
+            </Link>
+
+            <Link
               href="/super-admin/migracao"
               className="inline-flex items-center gap-2 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3.5 py-2 text-sm font-medium text-[#3E2723] transition hover:bg-[#EFE6DA]"
             >
