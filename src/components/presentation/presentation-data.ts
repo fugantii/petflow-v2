@@ -32,10 +32,10 @@ export const SLIDES: PresentationSlide[] = [
     imageSrc: "/images/demo-tour/perfil-tutor-mobile.jpg",
     imageAlt: "Portal do Tutor PetFlow no celular",
     highlights: [
-      "Portaria Expressa com GPS pontual e transparência LGPD (zero rastreamento de trajeto)",
+      "Portaria em 1 toque ('Tutor chegou') sem GPS invasivo e com transparência LGPD",
       "Diário limpo com refeições, humor, fezes, foto do dia e histórico de hotel",
       "Contratos e aditivos assinados digitalmente com registro de data e IP",
-      "Fichas de hotel imprimíveis, gestão de co-tutores e suporte da nescAU",
+      "Fichas de hotel imprimíveis, Pix valor exato, gestão de co-tutores e suporte da nescAU",
     ],
     audioSrc: "/audio/apresentacao/slide-2.mp3",
   },
@@ -109,7 +109,7 @@ export const ACCESS_CATEGORIES: {
   count: number;
 }[] = [
   { id: "admins", label: "Sócias & Admins (3)", count: 3 },
-  { id: "equipe", label: "Equipe Operacional & Admin (4)", count: 4 },
+  { id: "equipe", label: "Coordenação & Equipe (4)", count: 4 },
   {
     id: "tutores-contrato",
     label: "Tutores Contrato & Demo Viva (6)",
@@ -363,9 +363,9 @@ export const ROLE_SHOWCASES: RoleShowcaseItem[] = [
     loginPassword: "Tutor@2026",
     routeHint: "/tutor",
     benefits: [
-      "Portaria Expressa com GPS pontual (zero rastreamento contínuo, 100% LGPD)",
+      "Portaria em 1 toque com botão 'Tutor chegou' (sem GPS invasivo, 100% LGPD)",
       "Diário claro com refeições, fezes, comportamento e lembretes de vacinas",
-      "Assistente virtual nescAU disponível 24h para tirar dúvidas sobre horários e regras",
+      "Financeiro transparente com 'Detalhar despesas', Pix valor exato e assinatura de contratos",
     ],
   },
   {
@@ -421,9 +421,10 @@ export const ROLE_SHOWCASES: RoleShowcaseItem[] = [
 export type FeatureCategory =
   | "all"
   | "portaria"
-  | "alertas"
   | "cuidados"
-  | "gestao";
+  | "comercial"
+  | "financeiro"
+  | "inteligencia";
 
 export interface FeatureTourItem {
   id: string;
@@ -437,29 +438,30 @@ export interface FeatureTourItem {
 }
 
 export const FEATURE_FILTERS: { id: FeatureCategory; label: string }[] = [
-  { id: "all", label: "Todas (11)" },
+  { id: "all", label: "Todas (17)" },
   { id: "portaria", label: "Portaria & Pátio" },
-  { id: "alertas", label: "Alertas & Comunicação" },
-  { id: "cuidados", label: "Cuidados do Cão" },
-  { id: "gestao", label: "Gestão & Financeiro" },
+  { id: "cuidados", label: "Cuidados & Rotina" },
+  { id: "comercial", label: "Comercial & Contratos" },
+  { id: "financeiro", label: "Financeiro & Pix" },
+  { id: "inteligencia", label: "Inteligência & IA" },
 ];
 
 export const FEATURE_TOUR_ITEMS: FeatureTourItem[] = [
   {
     id: "reserva-hotel",
-    category: "portaria",
-    categoryLabel: "Portaria & Pátio",
-    title: "Reserva de Hotel",
+    category: "comercial",
+    categoryLabel: "Comercial & Contratos",
+    title: "Reserva de Hotel 24h",
     shortDesc:
-      "Controle de diárias, datas de entrada/saída e aprovação de solicitações feitas pelo tutor.",
+      "Cálculo automático por diária de 24h com hora adicional, horários previstos e criação rápida pela equipe.",
     imageSrc: "/images/demo-tour/func-reserva-hotel.jpg",
     howItWorks: [
-      "O tutor solicita a hospedagem pelo Portal do Tutor escolhendo cão e período.",
-      "A solicitação chega em Pedidos com badge de alerta e cálculo automático de diárias.",
-      "Ao aprovar, o cão já fica vinculado ao Hotel para o Check-in e cálculo financeiro.",
+      "Informe data e horário de entrada/saída (ex: 16/12 12:30 → 17/12 12:30 = 1 diária de 24h).",
+      "O sistema calcula automaticamente diárias, tolerância e eventuais horas adicionais.",
+      "Ao aprovar ou criar com '+ Nova Reserva de Hotel', gera o Contrato de Hotel automático.",
     ],
     testIn30Sec:
-      "Entre como dany@happydog-homolog.com.br, abra Pedidos e veja a reserva pendente do Bolinha.",
+      "Entre como dany@, abra /dashboard/pedidos?tab=hotel e veja a reserva 24h do Bolinha (R$ 140,00).",
   },
   {
     id: "checkin",
@@ -495,8 +497,8 @@ export const FEATURE_TOUR_ITEMS: FeatureTourItem[] = [
   },
   {
     id: "aviso-mensagem",
-    category: "alertas",
-    categoryLabel: "Alertas & Comunicação",
+    category: "portaria",
+    categoryLabel: "Portaria & Pátio",
     title: "Aviso de Mensagem Nova",
     shortDesc:
       "Badge em tempo real no menu lateral destacando mensagens não lidas enviadas pelos tutores.",
@@ -511,24 +513,40 @@ export const FEATURE_TOUR_ITEMS: FeatureTourItem[] = [
   },
   {
     id: "aviso-pedidos",
-    category: "alertas",
-    categoryLabel: "Alertas & Comunicação",
-    title: "Aviso de Pedido Novo (Banho & Hotel)",
+    category: "comercial",
+    categoryLabel: "Comercial & Contratos",
+    title: "Pedidos de Banho, Hotel & Agendamento",
     shortDesc:
-      "Notificação centralizada no menu 'Pedidos' para reservas de Hotel e solicitações de Banho.",
+      "Central com abas Hotel, Banhos e Reposições, além do botão '+ Agendar Banho' direto pela equipe.",
     imageSrc: "/images/demo-tour/func-aviso-pedidos.jpg",
     howItWorks: [
-      "Pedidos de Banho e reservas de Hotel feitos pelo tutor somam no badge de 'Pedidos'.",
-      "As abas separam claramente Reservas de Hotel e Solicitações de Banho pendentes.",
-      "Ao aprovar um banho, ele entra automaticamente na fila da Banhista e na agenda do dia.",
+      "Solicitações dos tutores somam no badge de 'Pedidos' para aprovação rápida da recepção.",
+      "A equipe também pode agendar banhos diretamente usando '+ Agendar Banho'.",
+      "Ao aprovar ou agendar, o banho entra automaticamente na fila da Banhista e na TV.",
     ],
     testIn30Sec:
-      "Acesse /dashboard/pedidos?tab=banhos como dany@ para ver o pedido pendente do Paçoca.",
+      "Acesse /dashboard/pedidos?tab=banhos como dany@ para ver o pedido do Paçoca e '+ Agendar Banho'.",
+  },
+  {
+    id: "reposicao",
+    category: "comercial",
+    categoryLabel: "Comercial & Contratos",
+    title: "Faltas Justificáveis & Reposições",
+    shortDesc:
+      "Registro de falta justificável com crédito automático e aprovação de data de reposição pedida pelo tutor.",
+    imageSrc: "/images/demo-tour/func-reposicao.jpg",
+    howItWorks: [
+      "Em Presença, a equipe registra falta justificável e concede o crédito de reposição.",
+      "O tutor escolhe uma data disponível pelo Portal do Tutor e envia o pedido.",
+      "A recepção aprova em /dashboard/pedidos?tab=reposicoes e a vaga é reservada.",
+    ],
+    testIn30Sec:
+      "Acesse /dashboard/pedidos?tab=reposicoes como dany@ e veja a solicitação pendente da Mel.",
   },
   {
     id: "diario",
     category: "cuidados",
-    categoryLabel: "Cuidados do Cão",
+    categoryLabel: "Cuidados & Rotina",
     title: "Diário do Cão",
     shortDesc:
       "Preenchimento ágil de refeições habilitadas (sem N/A), fezes, comportamento e foto do dia.",
@@ -544,15 +562,15 @@ export const FEATURE_TOUR_ITEMS: FeatureTourItem[] = [
   {
     id: "alimentacao",
     category: "cuidados",
-    categoryLabel: "Cuidados do Cão",
-    title: "Alimentação por Horário",
+    categoryLabel: "Cuidados & Rotina",
+    title: "Alimentação por Horário & Pós-Saída",
     shortDesc:
-      "Grade organizada por café, almoço e janta com horários da filial e alerta de atraso.",
+      "Grade organizada por café, almoço e janta com seção de registro posterior para quem já saiu.",
     imageSrc: "/images/demo-tour/func-alimentacao.jpg",
     howItWorks: [
       "A unidade define os horários padrão de café da manhã, almoço e janta.",
       "A equipe visualiza rapidamente quem precisa comer em cada janela de horário.",
-      "Se passar da tolerância configurada sem registro, o sistema alerta equipe e gerência.",
+      "Mesmo após o check-out, a equipe pode registrar ou corrigir refeições na seção pós-saída.",
     ],
     testIn30Sec:
       "Acesse /dashboard/alimentacao como monitor@ ou dany@ para ver a grade de refeições.",
@@ -560,7 +578,7 @@ export const FEATURE_TOUR_ITEMS: FeatureTourItem[] = [
   {
     id: "medicacao",
     category: "cuidados",
-    categoryLabel: "Cuidados do Cão",
+    categoryLabel: "Cuidados & Rotina",
     title: "Medicação & Alertas",
     shortDesc:
       "Agenda clínica de doses com forma (comprimido/gotas), dosagem e registro de quem aplicou.",
@@ -574,41 +592,73 @@ export const FEATURE_TOUR_ITEMS: FeatureTourItem[] = [
       "Acesse /dashboard/medicacao como camila.vet@ ou dany@ e veja as doses do Thor (Apoquel 16mg).",
   },
   {
-    id: "equipe-rh",
-    category: "gestao",
-    categoryLabel: "Gestão & Financeiro",
-    title: "Gestão de Funcionários & RH",
+    id: "contratos",
+    category: "comercial",
+    categoryLabel: "Comercial & Contratos",
+    title: "Contratos & Aditivos Automáticos",
     shortDesc:
-      "Papéis acumuláveis (Monitor, Banhista, Vet, Admin), folha de pagamento e holerites individuais.",
-    imageSrc: "/images/demo-tour/func-equipe-rh.jpg",
+      "Contrato Inicial, Aditivo de Creche e Contrato de Hotel gerados e assinados digitalmente com IP.",
+    imageSrc: "/images/demo-tour/func-contratos.jpg",
     howItWorks: [
-      "Cada colaborador pode acumular funções operacionais (ex: Monitor + Banhista) e filiais.",
-      "O módulo de RH calcula salário base, bônus, descontos e valor líquido por competência.",
-      "Cada funcionário acessa seus próprios holerites pagos com privacidade total.",
+      "Contratos iniciais e aditivos de frequência são gerados com valores e desconto de irmãos.",
+      "Reservas de Hotel aprovadas geram automaticamente o Contrato de Hotel vinculado.",
+      "O tutor assina digitalmente pelo Portal do Tutor com registro de data, hora e IP.",
     ],
     testIn30Sec:
-      "Entre como dany@ e acesse /dashboard/rh para ver a folha do mês atual.",
+      "Acesse /dashboard/contratos como dany@ para visualizar os contratos ativos e pendentes.",
+  },
+  {
+    id: "equipe-rh",
+    category: "comercial",
+    categoryLabel: "Comercial & Contratos",
+    title: "Equipe, Administrativo & RH",
+    shortDesc:
+      "Papéis acumuláveis (incluindo Coordenador Administrativo), travas de segurança e holerites.",
+    imageSrc: "/images/demo-tour/func-equipe-rh.jpg",
+    howItWorks: [
+      "Cada colaborador acumula funções (Monitor, Banhista, Vet, Administrativo, Admin) e filiais.",
+      "O perfil Administrativo libera cadastros e operação sem expor Financeiro nem RH.",
+      "Monitores e Banhistas têm trava cadastral automática para proteger dados dos tutores.",
+    ],
+    testIn30Sec:
+      "Entre como dany@ em /dashboard/equipe ou logue como coordenador@ para testar as permissões.",
   },
   {
     id: "financeiro",
-    category: "gestao",
-    categoryLabel: "Gestão & Financeiro",
-    title: "Financeiro & Contabilidade",
+    category: "financeiro",
+    categoryLabel: "Financeiro & Pix",
+    title: "Financeiro com Validação Prévia & Detalhamento",
     shortDesc:
-      "Mensalidades automáticas por frequência semanal, desconto de irmãos e controle de recebimentos.",
+      "Botão 'Validar antes de gerar', 'Detalhar despesas' item a item e 'Fechamento Antecipado'.",
     imageSrc: "/images/demo-tour/func-financeiro.jpg",
     howItWorks: [
-      "Geração em lote de mensalidades com base nos dias fixos do contrato e desconto de irmãos.",
-      "Indicadores claros de Previsto, Recebido, Em Aberto e Isenções por competência.",
-      "Suporta lançamentos de Hotel, Banho, Loja/PDV e taxa justa de atraso após fechamento.",
+      "Antes de gerar o lote do mês, valide contratos, descontos e extras em 'Validar antes de gerar'.",
+      "Expanda 'Detalhar despesas' em qualquer cobrança para conferir mensalidade, banhos e loja.",
+      "Acompanhe solicitações de 'Fechamento Antecipado' e aprove comprovantes Pix em 1 clique.",
     ],
     testIn30Sec:
-      "Acesse /dashboard/financeiro como dany@ para conferir os recebimentos do mês.",
+      "Acesse /dashboard/financeiro como dany@ e clique em 'Detalhar despesas' em um lançamento.",
+  },
+  {
+    id: "pix-tutor",
+    category: "financeiro",
+    categoryLabel: "Financeiro & Pix",
+    title: "Pix Valor Exato (Taxa Zero) no Tutor",
+    shortDesc:
+      "QR Code e Copia e Cola com valor exato da cobrança, detalhamento e Fechamento Antecipado.",
+    imageSrc: "/images/demo-tour/func-pix-tutor.jpg",
+    howItWorks: [
+      "O tutor abre 'Detalhar despesas' no celular para ver exatamente o que está sendo cobrado.",
+      "Ao clicar em 'Pagar via Pix', gera QR Code EMV oficial com o valor exato (sem taxa de gateway).",
+      "Pode ainda enviar comprovante ou clicar em 'Pedir Fechamento Antecipado' quando desejar.",
+    ],
+    testIn30Sec:
+      "Entre como tutor01@happydog-homolog.com.br, role até Financeiro e clique em 'Pagar via Pix'.",
   },
   {
     id: "livro-caixa",
-    category: "gestao",
-    categoryLabel: "Gestão & Financeiro",
+    category: "financeiro",
+    categoryLabel: "Financeiro & Pix",
     title: "Livro-Caixa Contábil",
     shortDesc:
       "Consolidado de Entradas × Saídas (despesas + folha paga) com exportação CSV e PDF A4.",
@@ -620,5 +670,104 @@ export const FEATURE_TOUR_ITEMS: FeatureTourItem[] = [
     ],
     testIn30Sec:
       "Em /dashboard/financeiro como dany@, clique na aba 'Livro-Caixa Contábil'.",
+  },
+  {
+    id: "inteligencia",
+    category: "inteligencia",
+    categoryLabel: "Inteligência & IA",
+    title: "Painel de Inteligência & Radar de Feriados",
+    shortDesc:
+      "Receita × despesa, ocupação semanal, picos de entrada/saída e radar de feriados (Natal/Ano Novo).",
+    imageSrc: "/images/demo-tour/func-inteligencia.jpg",
+    howItWorks: [
+      "Analisa os últimos 30 dias de check-ins e check-outs para revelar horários de pico na portaria.",
+      "Mostra reservas confirmadas e capacidade nos próximos feriados (Natal e Réveillon).",
+      "Permite pedir uma Análise Executiva instantânea gerada pela inteligência da nescAU.",
+    ],
+    testIn30Sec:
+      "Acesse /dashboard/inteligencia como dany@ para explorar os gráficos e o radar de feriados.",
+  },
+  {
+    id: "aniversariantes",
+    category: "inteligencia",
+    categoryLabel: "Inteligência & IA",
+    title: "Aniversariantes do Mês & Parabéns",
+    shortDesc:
+      "Destaque automático para aniversariantes do dia (no Dashboard e na TV) com envio de Parabéns.",
+    imageSrc: "/images/demo-tour/func-aniversariantes.jpg",
+    howItWorks: [
+      "Cães que fazem aniversário hoje aparecem em destaque no Dashboard e na faixa da TV do pátio.",
+      "Na seção Aniversariantes do Mês, toda a lista mensal fica organizada por data.",
+      "Clique em 'Enviar Parabéns' pelo chat interno ou abra o WhatsApp do tutor com mensagem pronta.",
+    ],
+    testIn30Sec:
+      "Veja o card da Pipoca (aniversariante hoje!) no /dashboard ou em /dashboard/inteligencia.",
+  },
+  {
+    id: "nescau",
+    category: "inteligencia",
+    categoryLabel: "Inteligência & IA",
+    title: "Assistente Virtual nescAU com IA",
+    shortDesc:
+      "Atendimento inteligente 24h para tutores e análises executivas em tempo real para a gerência.",
+    imageSrc: "/images/demo-tour/func-nescau.jpg",
+    howItWorks: [
+      "Responde dúvidas de tutores sobre horários, vacinas, adaptação e preços com base treinada.",
+      "Para a gerência, analisa faturamento, picos de movimento e feriados direto do banco de dados.",
+      "Suporta perguntas por texto e voz, com leitura em áudio opcional e visual acolhedor.",
+    ],
+    testIn30Sec:
+      "No /dashboard como dany@, clique no botão flutuante 'nescAU' e selecione 'Resumo financeiro do mês'.",
+  },
+];
+
+export interface FiveMinuteStepItem {
+  id: string;
+  stepNumber: number;
+  title: string;
+  description: string;
+  profileHint: string;
+}
+
+export const FIVE_MINUTE_CHECKLIST: FiveMinuteStepItem[] = [
+  {
+    id: "step-1-portaria",
+    stepNumber: 1,
+    title: "Portaria em 1 toque no Tutor → Alerta na TV e Presença",
+    description:
+      "Entre como Mariana (tutor01@), clique em 'Tutor chegou' em 1 toque (sem GPS) e veja o alerta imediato na TV do Pátio (tv.patio@) junto com o destaque de aniversário da Pipoca.",
+    profileHint: "tutor01@ + tv.patio@",
+  },
+  {
+    id: "step-2-hotel-contrato",
+    stepNumber: 2,
+    title: "Agendar Hotel 24h ou Banho → Contrato Automático",
+    description:
+      "Como Dany (dany@) ou Fernanda (coordenador@), acesse Pedidos, confira a diária de 24h do Bolinha (R$ 140,00) ou use '+ Agendar Banho' e veja o Contrato de Hotel automático em Contratos.",
+    profileHint: "dany@ ou coordenador@",
+  },
+  {
+    id: "step-3-reposicao",
+    stepNumber: 3,
+    title: "Registrar Falta Justificável e Aprovar Reposição",
+    description:
+      "Em Presença, marque uma falta justificável concedendo crédito ao tutor; depois abra Pedidos > Reposições para aprovar a solicitação pendente da Mel em 1 clique.",
+    profileHint: "dany@ (/dashboard/pedidos?tab=reposicoes)",
+  },
+  {
+    id: "step-4-financeiro-pix",
+    stepNumber: 4,
+    title: "Validar Mensalidades, 'Detalhar despesas' e Pix Exato",
+    description:
+      "Em Financeiro, teste 'Validar antes de gerar', expanda 'Detalhar despesas' e abra o Livro-Caixa. No Portal do Tutor (tutor01@), clique em 'Pagar via Pix' e veja 'Pedir Fechamento Antecipado'.",
+    profileHint: "dany@ + tutor01@",
+  },
+  {
+    id: "step-5-inteligencia-nescau",
+    stepNumber: 5,
+    title: "Abrir Inteligência, Aniversariantes e conversar com a nescAU",
+    description:
+      "Acesse /dashboard/inteligencia para ver picos de portaria, radar de feriados (Natal/Ano Novo) e Aniversariantes do Mês. Abra o widget da nescAU e peça um 'Resumo financeiro do mês'.",
+    profileHint: "dany@ (/dashboard/inteligencia)",
   },
 ];

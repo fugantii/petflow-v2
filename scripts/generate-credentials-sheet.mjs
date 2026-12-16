@@ -46,7 +46,7 @@ const STAFF_ROWS = [
     senha: "Happy@2026",
     url: LOGIN_URL,
     testar:
-      "Gerencia cadastros de Tutores e Cães, Presença, Check-in/Check-out, Pedidos, Contratos, Loja/PDV e Mensagens — sem acessar Financeiro, RH/Folha ou Equipe.",
+      "DESTAQUE COORDENADOR (Administrativo): Gerencia cadastros de Tutores/Cães, Presença, Check-in/Check-out, Pedidos, Contratos, Loja/PDV e Mensagens — bloqueado para Financeiro, RH/Folha e Equipe.",
   },
   {
     perfil: "Monitor de Pátio (STAFF / MONITOR)",
@@ -56,7 +56,7 @@ const STAFF_ROWS = [
     senha: "Happy@2026",
     url: LOGIN_URL,
     testar:
-      "Diário do Cão (refeições, fezes, comportamento), Alimentação por horário e Medicação. Não pode alterar cadastros de cães nem tutores e não acessa Financeiro.",
+      "Diário do Cão (refeições, fezes, comportamento), Alimentação por horário e Medicação. TRAVA CADASTRAL: não pode criar/editar cadastros de cães ou tutores e não acessa Financeiro/RH.",
   },
   {
     perfil: "Banhista (STAFF / BATHER)",
@@ -66,7 +66,7 @@ const STAFF_ROWS = [
     senha: "Happy@2026",
     url: LOGIN_URL,
     testar:
-      "Fila de banhos do dia (Paçoca solicitado, Maya concluído), chamada para a TV do pátio e conclusão de banho. Não pode alterar cadastros de cães nem tutores.",
+      "Fila de banhos do dia (Paçoca solicitado, Maya concluído), chamada para a TV do pátio e conclusão de banho. TRAVA CADASTRAL: não pode criar/editar cadastros de cães ou tutores e não acessa Financeiro/RH.",
   },
   {
     perfil: "Modo TV do Pátio (STAFF / TV)",
@@ -90,7 +90,7 @@ const TUTOR_ROWS = [
     email: "tutor01@happydog-homolog.com.br",
     senha: "Tutor@2026",
     testar:
-      "Pipoca com aviso de retirada ativo hoje, pedido de banho do Paçoca, Portaria Expressa GPS e Diário.",
+      "Pipoca com aviso de retirada ativo hoje (aniversariante do dia!), pedido de banho do Paçoca, Portaria em 1 toque ('Tutor chegou'), Pix valor exato e Diário.",
   },
   {
     grupo: "Tutores 01–06 (Contrato Assinado + Demo Viva)",
@@ -196,51 +196,59 @@ const TUTOR_ROWS = [
 const SCRIPT_STEPS = [
   {
     passo: "1",
-    tempo: "00:00 – 02:00",
-    perfil: "Tutor 01 (Mariana Costa)",
-    acao: "Abrir o Portal do Tutor em celular ou janela anônima",
+    tempo: "00:00 – 01:45",
+    perfil: "Tutor 01 (Mariana Costa) + TV (tv.patio@)",
+    acao: "Portaria em 1 toque + botão 'Tutor chegou'",
     detalhe:
-      "Ver o aviso de retirada da Pipoca & Paçoca, testar a Portaria Expressa (GPS pontual), enviar uma mensagem no chat e conferir o Diário de hoje.",
+      "No Portal do Tutor (/tutor), clique em avisar chegada / 'Tutor chegou' em 1 toque (sem GPS). Veja o alerta instantâneo na TV do Pátio (/dashboard/tv) junto com o aviso de aniversário da Pipoca.",
   },
   {
     passo: "2",
-    tempo: "02:00 – 04:00",
-    perfil: "TV do Pátio (tv.patio@)",
-    acao: "Abrir /dashboard/tv em tela cheia",
+    tempo: "01:45 – 03:30",
+    perfil: "Admin (dany@) ou Coordenador (coordenador@)",
+    acao: "Hotel 24h + Contrato automático",
     detalhe:
-      "Observar os cães presentes na unidade Paulo Franco, o alerta de retirada da Pipoca & Paçoca e o painel de chamadas do Banho.",
+      "Em /dashboard/pedidos?tab=hotel, veja a reserva do Bolinha (16/12 12:30 → 17/12 12:30 = 1 diária de 24h, R$ 140,00) ou crie '+ Nova Reserva de Hotel' e gere o Contrato de Hotel automático em /dashboard/contratos.",
   },
   {
     passo: "3",
-    tempo: "04:00 – 06:00",
-    perfil: "Banhista (banho@) + Monitor (monitor@)",
-    acao: "Executar a operação do dia",
+    tempo: "03:30 – 05:00",
+    perfil: "Admin (dany@) + Tutor 04 (tutor04@)",
+    acao: "Falta justificável → Reposição pelo Tutor",
     detalhe:
-      "Em /dashboard/banhos, chamar Paçoca para a TV e concluir o banho. Em /dashboard/diario, /alimentacao e /medicacao, preencher refeições e marcar a dose do Thor.",
+      "Em /dashboard/presenca, registre uma falta justificável concedendo crédito de reposição. Em /dashboard/pedidos?tab=reposicoes, aprove a solicitação pendente da Mel feita pelo tutor.",
   },
   {
     passo: "4",
-    tempo: "06:00 – 08:30",
-    perfil: "Admin (dany@ ou camila.vet@)",
-    acao: "Conferir badges, Check-in e Check-out",
+    tempo: "05:00 – 06:30",
+    perfil: "Admin (dany@) + Banhista (banho@) + Monitor (monitor@)",
+    acao: "Banho agendado pela equipe + Diário & Medicação",
     detalhe:
-      "Ver os badges em Mensagens e Pedidos, abrir /dashboard/checkin (mochila e remédio do Thor) e simular um Check-out com conferência de pertences e checkbox 'De Acordo'.",
+      "Em /dashboard/pedidos?tab=banhos, use '+ Agendar Banho' pela equipe; em /dashboard/banhos, chame o cão na TV. Em /dashboard/diario, /alimentacao e /medicacao, confira a dose do Thor (Apoquel 16mg).",
   },
   {
     passo: "5",
-    tempo: "08:30 – 10:00",
-    perfil: "Admin (dany@ ou teila@)",
-    acao: "Fechar o tour no Financeiro, Livro-Caixa e RH",
+    tempo: "06:30 – 08:30",
+    perfil: "Admin (dany@) + Tutor 01 (tutor01@)",
+    acao: "Financeiro com 'Detalhar despesas', Validação prévia, Pix exato e Fechamento antecipado",
     detalhe:
-      "Acessar /dashboard/financeiro para conferir Recebimentos/Mensalidades e o Livro-Caixa (Entradas × Saídas + exportação CSV/PDF), e /dashboard/rh para ver holerites e funções.",
+      "Em /dashboard/financeiro, clique em 'Validar antes de gerar', expanda 'Detalhar despesas' e veja o Livro-Caixa. No /tutor (aba Financeiro), teste 'Detalhar despesas', 'Pagar via Pix' (valor exato) e 'Pedir Fechamento Antecipado'.",
+  },
+  {
+    passo: "6",
+    tempo: "08:30 – 10:00",
+    perfil: "Admin (dany@ ou camila.vet@)",
+    acao: "Painel de Inteligência + Aniversariantes + nescAU com IA",
+    detalhe:
+      "Em /dashboard/inteligencia, explore gráficos financeiros, picos de entrada/saída, radar de feriados (Natal/Ano Novo) e Aniversariantes do Mês ('Enviar Parabéns' / WhatsApp). Abra o widget da nescAU e faça uma pergunta.",
   },
   {
     passo: "Extra",
     tempo: "Opcional",
-    perfil: "Tutor 10 (tutor10@)",
-    acao: "Validar bloqueio/aceite LGPD no primeiro acesso",
+    perfil: "Coordenador (coordenador@) + Tutor 10 (tutor10@)",
+    acao: "Validar travas de perfil e aceite LGPD",
     detalhe:
-      "Entrar com tutor10@happydog-homolog.com.br / Tutor@2026 para visualizar o modal obrigatório de privacidade antes de liberar o portal.",
+      "Entre com coordenador@ para confirmar o acesso completo a tutores/cães/pedidos sem Financeiro/RH; entre com tutor10@ para ver o modal obrigatório de aceite LGPD.",
   },
 ];
 
@@ -369,8 +377,8 @@ async function main() {
   }
   styleWorksheet(tutorSheet, [36, 20, 34, 34, 22, 34, 14, 54]);
 
-  // Aba 3: Roteiro Rápido de Teste
-  const scriptSheet = workbook.addWorksheet("Roteiro Rápido de Teste");
+  // Aba 3: Roteiro de Teste 10 min
+  const scriptSheet = workbook.addWorksheet("Roteiro de Teste 10 min");
   scriptSheet.addRow([
     "Passo",
     "Tempo Sugerido",

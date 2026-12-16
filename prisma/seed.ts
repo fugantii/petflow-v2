@@ -128,6 +128,8 @@ async function main() {
     await prisma.$transaction(async (tx) => {
       await tx.stayMedicationDoseLog.deleteMany({ where: { tenantId: tid } });
       await tx.stayMedicationItem.deleteMany({ where: { tenantId: tid } });
+      await tx.replacementRequest.deleteMany({ where: { tenantId: tid } });
+      await tx.replacementCredit.deleteMany({ where: { tenantId: tid } });
       await tx.attendance.deleteMany({ where: { tenantId: tid } });
       await tx.bathAppointment.deleteMany({ where: { tenantId: tid } });
       await tx.hotelReservation.deleteMany({ where: { tenantId: tid } });
@@ -1133,17 +1135,17 @@ async function main() {
         branchId: pauloFranco.id,
         dogId: "seed-dog-bolinha",
         tutorId: "seed-tutor-03",
-        checkInDate: spDateTime(getSaoPauloToday(tomorrowDate), "09:00"),
-        checkOutDate: spDateTime(getSaoPauloToday(inThreeDaysDate), "09:00"),
-        expectedCheckInTime: "09:00",
-        expectedCheckOutTime: "09:00",
-        estimatedDays: 2,
+        checkInDate: spDateTime(todaySP, "12:30"),
+        checkOutDate: spDateTime(getSaoPauloToday(tomorrowDate), "12:30"),
+        expectedCheckInTime: "12:30",
+        expectedCheckOutTime: "12:30",
+        estimatedDays: 1,
         estimatedExtraHours: 0,
         dailyRate: 140,
         extraHourRate: 25,
         dailyCapApplied: false,
         status: HotelReservationStatus.PENDING,
-        notes: "Solicitação de hospedagem para o próximo fim de semana (demo).",
+        notes: "Solicitação de hospedagem 24h (1 diária de R$ 140,00) para o Bolinha.",
       },
       {
         id: "seed-hotel-natal-thor",
@@ -1223,6 +1225,57 @@ async function main() {
     await prisma.attendance.createMany({ data: historicalAttendances });
   }
 
+  // 8D. Falta Justificável -> Crédito e Solicitação de Reposição Pendente
+  const twoDaysAgoStr = getSaoPauloToday(
+    new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000)
+  );
+  const currentMonthSP = todaySP.slice(0, 7);
+  const absentMelAttendance = await prisma.attendance.create({
+    data: {
+      id: "seed-att-mel-absent",
+      tenantId: tenant.id,
+      branchId: pauloFranco.id,
+      dogId: "seed-dog-mel",
+      date: twoDaysAgoStr,
+      modality: AttendanceModality.DAYCARE,
+      status: AttendanceStatus.ABSENT,
+      absenceJustified: true,
+      absenceReason: "Consulta veterinária de rotina avisada com antecedência",
+      replacementGranted: true,
+    },
+  });
+
+  const melReplacementCredit = await prisma.replacementCredit.create({
+    data: {
+      id: "seed-repl-credit-mel",
+      tenantId: tenant.id,
+      branchId: pauloFranco.id,
+      dogId: "seed-dog-mel",
+      tutorId: "seed-tutor-04",
+      sourceAttendanceId: absentMelAttendance.id,
+      referenceMonth: currentMonthSP,
+      expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
+      reason: "Falta justificável — Consulta veterinária",
+      status: "AVAILABLE",
+      grantedByUserId: createdStaffByEmail.get("dany@happydog-homolog.com.br")!.id,
+    },
+  });
+
+  await prisma.replacementRequest.create({
+    data: {
+      id: "seed-repl-req-mel",
+      tenantId: tenant.id,
+      branchId: pauloFranco.id,
+      creditId: melReplacementCredit.id,
+      dogId: "seed-dog-mel",
+      tutorId: "seed-tutor-04",
+      requestedByUserId: "seed-user-tutor04",
+      requestedDate: getSaoPauloToday(tomorrowDate),
+      tutorNote: "Gostaria de repor a falta da Mel amanhã, se houver vaga.",
+      status: "PENDING",
+    },
+  });
+
   // 9. Comunicação (1 Comunicado Geral + 1 Recado Interno + 1 Mensagem Direta Não Lida de Tutor)
   const danyUser = createdStaffByEmail.get("dany@happydog-homolog.com.br")!;
   const monitorUser = createdStaffByEmail.get("monitor@happydog-homolog.com.br")!;
@@ -1267,8 +1320,6 @@ async function main() {
   });
 
   // 9B. Financeiro, Despesas e Folha (Mês Atual para Livro-Caixa e RH vivos)
-  const currentMonthSP = todaySP.slice(0, 7);
-
   await prisma.ledgerEntry.createMany({
     data: [
       {
@@ -1283,6 +1334,46 @@ async function main() {
         referenceMonth: currentMonthSP,
         status: "PAID",
         paidAt: now,
+        itemsBreakdown: [
+          {
+            category: "MONTHLY",
+            label: "Mensalidade 3x/semana (1º cão integral)",
+            dogName: "Pipoca",
+            amount: 850,
+          },
+          {
+            category: "MONTHLY",
+            label: "Mensalidade 3x/semana (10% desc. irmãos)",
+            dogName: "Paçoca",
+            amount: 765,
+          },
+        ],
+      },
+      {
+        id: "seed-ledger-tutor01-open-services",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        tutorId: "seed-tutor-01",
+        dogId: "seed-dog-pacoca",
+        category: "BATH",
+        description: "Serviços extras — Banho + Petisco Natural",
+        amount: 165,
+        referenceMonth: currentMonthSP,
+        status: "OPEN",
+        itemsBreakdown: [
+          {
+            category: "BATH",
+            label: "Banho + Tosa Higiênica",
+            dogName: "Paçoca",
+            amount: 85,
+          },
+          {
+            category: "STORE",
+            label: "Petisco Natural Desidratado (Loja)",
+            dogName: "Pipoca",
+            amount: 80,
+          },
+        ],
       },
       {
         id: "seed-ledger-tutor02-monthly",
@@ -1296,6 +1387,20 @@ async function main() {
         referenceMonth: currentMonthSP,
         status: "PAID",
         paidAt: now,
+        itemsBreakdown: [
+          {
+            category: "MONTHLY",
+            label: "Mensalidade 5x/semana (1º cão integral)",
+            dogName: "Thor",
+            amount: 1200,
+          },
+          {
+            category: "MONTHLY",
+            label: "Mensalidade 5x/semana (10% desc. irmãos)",
+            dogName: "Maya",
+            amount: 1080,
+          },
+        ],
       },
       {
         id: "seed-ledger-tutor03-hotel",
@@ -1308,6 +1413,15 @@ async function main() {
         amount: 420,
         referenceMonth: currentMonthSP,
         status: "OPEN",
+        itemsBreakdown: [
+          {
+            category: "HOTEL",
+            label: "3 diárias de Hotel (R$ 140,00/diária)",
+            dogName: "Amora",
+            quantity: 3,
+            amount: 420,
+          },
+        ],
       },
     ],
   });

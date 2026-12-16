@@ -71,14 +71,14 @@ function buildDefaultHtml(appBaseUrl: string): string {
           </p>
         </div>
 
-        <p style="margin:18px 0 8px 0;font-size:14px;font-weight:700;color:#3E2723;">Destaques que vocês podem testar em poucos minutos:</p>
+        <p style="margin:18px 0 8px 0;font-size:14px;font-weight:700;color:#3E2723;">Destaques recém-prontos para vocês testarem em poucos minutos:</p>
         <ul style="margin:0 0 20px 18px;padding:0;font-size:13px;line-height:1.7;color:#6D4C41;">
-          <li><strong>Hotel vs Creche:</strong> identificação visual imediata e reservas pelo Portal do Tutor;</li>
-          <li><strong>Modo TV no Pátio:</strong> avisos de retirada e chamadas do Banho em tempo real;</li>
-          <li><strong>Portaria GPS LGPD:</strong> aviso de chegada pontual sem rastreamento contínuo;</li>
-          <li><strong>Diário, Alimentação &amp; Medicação:</strong> alertas de atraso e receita anexada no check-in;</li>
-          <li><strong>Avisos em tempo real:</strong> badges de mensagens não lidas e pedidos pendentes;</li>
-          <li><strong>Livro-Caixa Contábil:</strong> entradas, saídas, folha de pagamento e exportação CSV/PDF.</li>
+          <li><strong>Diária de Hotel 24h com hora adicional:</strong> cálculo automático de diárias, tolerância e reservas pelo portal;</li>
+          <li><strong>Contratos &amp; Aditivos automáticos:</strong> geração automática na matrícula e no Hotel com assinatura digital por IP;</li>
+          <li><strong>Portaria em 1 toque + Modo TV no Pátio:</strong> botão &ldquo;Tutor chegou&rdquo; sem GPS invasivo, alertas sonoros e chamadas do Banho;</li>
+          <li><strong>Faltas Justificáveis com Reposição:</strong> crédito automático para o tutor agendar nova data e aprovação em 1 clique;</li>
+          <li><strong>Pix Valor Exato (Taxa Zero) + Financeiro:</strong> <em>Validação prévia</em>, <em>Detalhar despesas</em>, <em>Fechamento antecipado</em> e Livro-Caixa Contábil (CSV/PDF);</li>
+          <li><strong>Painel de Inteligência, Feriados &amp; Aniversariantes:</strong> picos de portaria, radar de feriados, parabéns no mês e assistente <strong>nescAU com IA</strong>.</li>
         </ul>
 
         <p style="margin:0;font-size:14px;line-height:1.6;color:#3E2723;">
@@ -114,13 +114,14 @@ function buildDefaultText(appBaseUrl: string): string {
     "",
     "Segue em anexo a planilha completa (acessos-happydog-homolog.xlsx) com todos os perfis — incluindo o novo acesso de Coordenador (Administrativo): coordenador@happydog-homolog.com.br — além de Monitor, Banho, TV do pátio e os 10 tutores de exemplo.",
     "",
-    "Destaques para testar em poucos minutos:",
-    "• Hotel vs Creche com identificação visual imediata",
-    "• Modo TV no Pátio com chamada do Banho e aviso de retirada",
-    "• Portaria Expressa com GPS pontual (LGPD)",
-    "• Diário do Cão, Alimentação por horário e Medicação com alertas",
-    "• Avisos em tempo real (Mensagens e Pedidos)",
-    "• Financeiro, RH e Livro-Caixa Contábil (CSV/PDF)",
+    "Destaques recém-prontos para testar em poucos minutos:",
+    "• Diária de Hotel 24h com hora adicional e horários previstos",
+    "• Contratos e Aditivos automáticos (Creche e Hotel) com assinatura digital",
+    "• Portaria em 1 toque ('Tutor chegou' sem GPS) + Modo TV no Pátio",
+    "• Faltas Justificáveis com crédito e solicitação de Reposição pelo tutor",
+    "• Pix Valor Exato (Taxa Zero) + Validação prévia + Detalhar despesas + Fechamento antecipado",
+    "• Painel de Inteligência & Feriados, Aniversariantes do Mês e assistente nescAU com IA",
+    "• Livro-Caixa Contábil (Entradas × Saídas + CSV/PDF) e RH integrado",
     "",
     "Um abraço,",
     "Igor Fuganti — PetFlow",

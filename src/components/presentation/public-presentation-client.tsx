@@ -35,6 +35,7 @@ import {
   ACCESS_CATEGORIES,
   FEATURE_FILTERS,
   FEATURE_TOUR_ITEMS,
+  FIVE_MINUTE_CHECKLIST,
   ROLE_SHOWCASES,
   SLIDES,
   type AccessCategoryId,
@@ -73,14 +74,28 @@ export function PublicPresentationClient() {
   const [activeRoleId, setActiveRoleId] =
     useState<RoleShowcaseItem["id"]>("admin");
   const [featureFilter, setFeatureFilter] = useState<FeatureCategory>("all");
+  const [checkedSteps, setCheckedSteps] = useState<Record<string, boolean>>({});
+  const [lightboxZoom, setLightboxZoom] = useState(false);
 
   // Modals (Lightbox & Feature detail)
-  const [lightboxImage, setLightboxImage] = useState<{
-    src: string;
-    title: string;
-  } | null>(null);
+  const [lightboxRoleIndex, setLightboxRoleIndex] = useState<number | null>(null);
   const [selectedFeature, setSelectedFeature] =
     useState<FeatureTourItem | null>(null);
+
+  function toggleChecklistStep(stepId: string) {
+    setCheckedSteps((prev) => ({
+      ...prev,
+      [stepId]: !prev[stepId],
+    }));
+  }
+
+  const completedChecklistCount = useMemo(
+    () => FIVE_MINUTE_CHECKLIST.filter((s) => checkedSteps[s.id]).length,
+    [checkedSteps]
+  );
+
+  const lightboxRole =
+    lightboxRoleIndex !== null ? ROLE_SHOWCASES[lightboxRoleIndex] ?? null : null;
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -349,17 +364,18 @@ export function PublicPresentationClient() {
             </div>
           </div>
 
-          <nav className="hidden items-center gap-1.5 md:flex">
+          <nav className="hidden items-center gap-1 lg:flex">
             {[
               { href: "#video", label: "1. Vídeo" },
               { href: "#acessos", label: "2. Acessos & Planilha" },
-              { href: "#perfis", label: "3. Visão por Perfil" },
-              { href: "#funcionalidades", label: "4. Guia de Funcionalidades" },
+              { href: "#perfis", label: "3. Visão por Perfil (6)" },
+              { href: "#funcionalidades", label: "4. Funcionalidades (17)" },
+              { href: "#roteiro", label: "5. Roteiro de 5 Min" },
             ].map((item) => (
               <a
                 key={item.href}
                 href={item.href}
-                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-[#6D4C41] transition hover:bg-[#FAF6F0] hover:text-[#7C4A21]"
+                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#6D4C41] transition hover:bg-[#FAF6F0] hover:text-[#7C4A21]"
               >
                 {item.label}
               </a>
@@ -372,18 +388,19 @@ export function PublicPresentationClient() {
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#653B19] sm:text-sm"
           >
-            Abrir HappyDog Homolog
+            Abrir Ambiente
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
 
         {/* Navegação rápida mobile */}
-        <div className="flex gap-1.5 overflow-x-auto border-t border-[#EFE6DA] px-4 py-2 md:hidden">
+        <div className="flex gap-1.5 overflow-x-auto border-t border-[#EFE6DA] px-4 py-2 lg:hidden">
           {[
             { href: "#video", label: "1. Vídeo" },
-            { href: "#acessos", label: "2. Acessos" },
-            { href: "#perfis", label: "3. Perfis" },
-            { href: "#funcionalidades", label: "4. Funcionalidades" },
+            { href: "#acessos", label: "2. Acessos & Planilha" },
+            { href: "#perfis", label: "3. Visão por Perfil (6)" },
+            { href: "#funcionalidades", label: "4. Funcionalidades (17)" },
+            { href: "#roteiro", label: "5. Roteiro de 5 Min" },
           ].map((item) => (
             <a
               key={item.href}
@@ -396,7 +413,125 @@ export function PublicPresentationClient() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-16 px-4 py-8 sm:px-6 lg:py-12">
+      <main className="mx-auto max-w-7xl space-y-16 px-4 py-8 sm:px-6 lg:py-10">
+        {/* ============================================================
+            HERO EXECUTIVO DE ALTO IMPACTO
+           ============================================================ */}
+        <section className="relative overflow-hidden rounded-3xl border border-[#DFD2C0] bg-gradient-to-br from-[#FFFFFF] via-[#FAF6F0] to-[#F3E9DC] p-6 shadow-sm sm:p-10">
+          <div className="grid items-center gap-8 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-8">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex items-center gap-2 rounded-2xl border border-[#E6D9C8] bg-white px-3.5 py-2 shadow-2xs">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#7C4A21] text-white">
+                    <PawPrint className="h-4 w-4" />
+                  </div>
+                  <span className="text-xs font-bold text-[#3E2723]">PetFlow</span>
+                  <span className="text-xs font-bold text-[#7C4A21]">×</span>
+                  <Image
+                    src="/images/happydog-logo.png"
+                    alt="HappyDog"
+                    width={96}
+                    height={32}
+                    unoptimized
+                    className="h-7 w-auto max-w-[110px] object-contain"
+                  />
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#7C4A21] ring-1 ring-[#E6D9C8]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Homologação Executiva • Paulo Franco &amp; Camândulas
+                </span>
+              </div>
+
+              <h1 className="text-3xl font-bold leading-tight tracking-tight text-[#3E2723] sm:text-4xl lg:text-[2.65rem]">
+                A gestão completa da sua creche e hotel pet — do check-in ao livro-caixa
+              </h1>
+
+              <p className="max-w-2xl text-sm leading-relaxed text-[#6D4C41] sm:text-base">
+                Conecte tutores, recepção, pátio, banho, veterinária e financeiro em uma
+                experiência acolhedora, segura pela LGPD e pronta para testar agora com dados reais.
+              </p>
+
+              {/* 4 Selos de Destaque */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  "100% Web & PWA iOS/Android",
+                  "Diária 24h + Contratos Automáticos",
+                  "Pix Valor Exato (Taxa Zero)",
+                  "Inteligência + Assistente nescAU",
+                ].map((badge) => (
+                  <div
+                    key={badge}
+                    className="flex items-center gap-2 rounded-xl border border-[#E6D9C8] bg-white/90 px-3 py-2.5 text-xs font-semibold text-[#3E2723] shadow-2xs"
+                  >
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#7C4A21]" />
+                    <span>{badge}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* 3 Botões Claros */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <a
+                  href="#video"
+                  onClick={() => {
+                    if (!hasStartedVideo && !isPlaying) {
+                      handleTogglePlay();
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#7C4A21] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#653B19]"
+                >
+                  <Play className="h-4 w-4" />
+                  Assistir Vídeo (2 min)
+                </a>
+                <a
+                  href="/login/happydog-homolog"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#7C4A21] bg-white px-5 py-3 text-sm font-bold text-[#7C4A21] shadow-2xs transition hover:bg-[#FAF6F0]"
+                >
+                  Acessar HappyDog Homolog
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+                <a
+                  href="/downloads/acessos-happydog-homolog.xlsx"
+                  download
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-4 py-3 text-sm font-semibold text-[#3E2723] transition hover:bg-[#EFE6DA]"
+                >
+                  <FileSpreadsheet className="h-4 w-4 text-[#7C4A21]" />
+                  Baixar Planilha (.xlsx)
+                </a>
+              </div>
+            </div>
+
+            {/* Card Visual Lateral */}
+            <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-[#E6D9C8] bg-white/95 p-6 text-center shadow-xs lg:col-span-4">
+              <Image
+                src="/images/happydog-logo.png"
+                alt="HappyDog"
+                width={180}
+                height={120}
+                unoptimized
+                className="h-24 w-auto max-w-[180px] object-contain"
+              />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-[#3E2723]">
+                  Ambiente Vivo Pronto para Teste
+                </p>
+                <p className="text-xs text-[#6D4C41]">
+                  7 logins internos + 10 tutores + 20 cães distribuídos entre Paulo Franco e Camândulas.
+                </p>
+              </div>
+              <a
+                href="#roteiro"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FAF6F0] px-4 py-2 text-xs font-bold text-[#7C4A21] ring-1 ring-[#E6D9C8] transition hover:bg-[#EFE6DA]"
+              >
+                Ver Roteiro de 5 Minutos
+                <ArrowRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
+          </div>
+        </section>
+
         {/* ============================================================
             SEÇÃO 1 — APRESENTAÇÃO EM VÍDEO NARRADO (VOZ FEMININA MP3)
            ============================================================ */}
@@ -407,23 +542,9 @@ export function PublicPresentationClient() {
                 <Sparkles className="h-3.5 w-3.5" />
                 Tour Guiado • 2 minutos
               </span>
-              <h1 className="mt-2 text-2xl font-bold text-[#3E2723] sm:text-3xl">
-                Conheça o PetFlow preparado para a HappyDog
-              </h1>
-            </div>
-            <div className="flex items-center gap-3 rounded-2xl border border-[#E6D9C8] bg-white px-4 py-2">
-              <Image
-                src="/images/happydog-logo.png"
-                alt="HappyDog"
-                width={120}
-                height={52}
-                unoptimized
-                className="h-12 w-auto max-w-[140px] object-contain"
-              />
-              <div className="text-xs text-[#6D4C41]">
-                <p className="font-bold text-[#3E2723]">Paulo Franco &amp; Camândulas</p>
-                <p>Ambiente Homolog Ativo</p>
-              </div>
+              <h2 className="mt-2 text-2xl font-bold text-[#3E2723] sm:text-3xl">
+                Apresentação Narrada PetFlow × HappyDog
+              </h2>
             </div>
           </div>
 
@@ -899,8 +1020,8 @@ export function PublicPresentationClient() {
             </p>
           </div>
 
-          {/* Seletor de 5 Perfis */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {/* Seletor de 6 Perfis */}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
             {ROLE_SHOWCASES.map((role) => {
               const Icon = ROLE_ICONS[role.id];
               const isSelected = role.id === activeRoleId;
@@ -1007,12 +1128,11 @@ export function PublicPresentationClient() {
                 {activeRole.isMobileFrame ? (
                   <button
                     type="button"
-                    onClick={() =>
-                      setLightboxImage({
-                        src: activeRole.imageSrc,
-                        title: `${activeRole.label} — ${activeRole.title}`,
-                      })
-                    }
+                    onClick={() => {
+                      const idx = ROLE_SHOWCASES.findIndex((r) => r.id === activeRole.id);
+                      setLightboxZoom(false);
+                      setLightboxRoleIndex(idx >= 0 ? idx : 0);
+                    }}
                     className="group relative cursor-pointer rounded-[2.2rem] border-[8px] border-[#3E2723] bg-[#3E2723] p-1.5 shadow-xl transition hover:scale-[1.01]"
                   >
                     <div className="mx-auto mb-1.5 h-1.5 w-16 rounded-full bg-[#6D4C41]" />
@@ -1032,12 +1152,11 @@ export function PublicPresentationClient() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() =>
-                      setLightboxImage({
-                        src: activeRole.imageSrc,
-                        title: `${activeRole.label} — ${activeRole.title}`,
-                      })
-                    }
+                    onClick={() => {
+                      const idx = ROLE_SHOWCASES.findIndex((r) => r.id === activeRole.id);
+                      setLightboxZoom(false);
+                      setLightboxRoleIndex(idx >= 0 ? idx : 0);
+                    }}
                     className="group relative w-full cursor-pointer overflow-hidden rounded-2xl border border-[#DFD2C0] bg-[#FAF6F0] shadow-md transition hover:border-[#7C4A21]"
                   >
                     <div className="flex items-center justify-between border-b border-[#E6D9C8] bg-[#EFE6DA] px-4 py-2">
@@ -1068,7 +1187,7 @@ export function PublicPresentationClient() {
         </section>
 
         {/* ============================================================
-            SEÇÃO 4 — DEMONSTRAÇÃO PASSO A PASSO DAS 11 FUNCIONALIDADES
+            SEÇÃO 4 — DEMONSTRAÇÃO PASSO A PASSO DAS 17 FUNCIONALIDADES
            ============================================================ */}
         <section id="funcionalidades" className="scroll-mt-24 space-y-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -1077,7 +1196,7 @@ export function PublicPresentationClient() {
                 Guia Visual Completo
               </span>
               <h2 className="mt-2 text-2xl font-bold text-[#3E2723] sm:text-3xl">
-                11 Funcionalidades na Prática
+                17 Funcionalidades na Prática
               </h2>
               <p className="mt-1 text-sm text-[#6D4C41]">
                 Clique em qualquer tela para ampliar em alta resolução e ver o passo a passo de uso.
@@ -1146,6 +1265,103 @@ export function PublicPresentationClient() {
             ))}
           </div>
         </section>
+
+        {/* ============================================================
+            SEÇÃO 5 — ROTEIRO INTERATIVO "TESTE EM 5 MINUTOS"
+           ============================================================ */}
+        <section id="roteiro" className="scroll-mt-24 space-y-6">
+          <div className="rounded-3xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-xs sm:p-8">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-bold text-[#7C4A21] ring-1 ring-[#E6D9C8]">
+                  Checklist Interativo
+                </span>
+                <h2 className="mt-2 text-2xl font-bold text-[#3E2723] sm:text-3xl">
+                  Roteiro &ldquo;Teste em 5 Minutos&rdquo;
+                </h2>
+                <p className="mt-1 text-sm text-[#6D4C41]">
+                  Marque os passos abaixo conforme for validando os principais fluxos do PetFlow.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3 rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] px-4 py-3">
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-[#6D4C41]">
+                    Progresso
+                  </p>
+                  <p className="text-lg font-bold text-[#7C4A21]">
+                    {completedChecklistCount} de {FIVE_MINUTE_CHECKLIST.length}
+                  </p>
+                </div>
+                {completedChecklistCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setCheckedSteps({})}
+                    className="cursor-pointer rounded-lg border border-[#DFD2C0] bg-white px-2.5 py-1 text-xs font-semibold text-[#6D4C41] hover:bg-[#EFE6DA]"
+                  >
+                    Reiniciar
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[#EFE6DA]">
+              <div
+                className="h-full bg-[#7C4A21] transition-all duration-300"
+                style={{
+                  width: `${(completedChecklistCount / FIVE_MINUTE_CHECKLIST.length) * 100}%`,
+                }}
+              />
+            </div>
+
+            <div className="mt-6 space-y-3">
+              {FIVE_MINUTE_CHECKLIST.map((step) => {
+                const checked = Boolean(checkedSteps[step.id]);
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    onClick={() => toggleChecklistStep(step.id)}
+                    className={`flex w-full cursor-pointer items-start gap-4 rounded-2xl border p-4 text-left transition ${
+                      checked
+                        ? "border-emerald-300 bg-emerald-50/50"
+                        : "border-[#E6D9C8] bg-[#FAF6F0]/60 hover:border-[#7C4A21]"
+                    }`}
+                  >
+                    <div
+                      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition ${
+                        checked
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : "border-[#CBB69C] bg-white text-transparent"
+                      }`}
+                    >
+                      <Check className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p
+                          className={`text-sm font-bold sm:text-base ${
+                            checked
+                              ? "text-emerald-950 line-through"
+                              : "text-[#3E2723]"
+                          }`}
+                        >
+                          {step.stepNumber}. {step.title}
+                        </p>
+                        <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#7C4A21] ring-1 ring-[#E6D9C8]">
+                          {step.profileHint}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#6D4C41] sm:text-sm">
+                        {step.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
       </main>
 
       <footer className="mt-12 border-t border-[#E6D9C8] bg-[#FFFFFF] px-5 py-5 text-xs text-[#6D4C41]">
@@ -1162,34 +1378,74 @@ export function PublicPresentationClient() {
         </div>
       </footer>
 
-      {/* Lightbox Tela Cheia (Seção 3) */}
-      {lightboxImage ? (
+      {/* Lightbox Tela Cheia com Zoom e Navegação (Seção 3) */}
+      {lightboxRole && lightboxRoleIndex !== null ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
-          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs"
+          onClick={() => setLightboxRoleIndex(null)}
         >
           <div
-            className="relative max-h-[92vh] max-w-6xl overflow-hidden rounded-2xl bg-white p-3 shadow-2xl"
+            className="relative max-h-[94vh] w-full max-w-6xl overflow-hidden rounded-2xl bg-white p-3 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-2 flex items-center justify-between gap-4 px-2">
-              <p className="text-sm font-bold text-[#3E2723]">
-                {lightboxImage.title}
-              </p>
-              <button
-                type="button"
-                onClick={() => setLightboxImage(null)}
-                className="cursor-pointer rounded-lg bg-[#FAF6F0] p-1.5 text-[#3E2723] hover:bg-[#EFE6DA]"
-              >
-                <X className="h-5 w-5" />
-              </button>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-3 px-2">
+              <div>
+                <p className="text-sm font-bold text-[#3E2723]">
+                  {lightboxRole.label} — {lightboxRole.title}
+                </p>
+                <p className="text-xs text-[#6D4C41]">
+                  {lightboxRoleIndex + 1} de {ROLE_SHOWCASES.length} perfis • Clique na imagem para{" "}
+                  {lightboxZoom ? "reduzir" : "dar zoom"}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxRoleIndex(
+                      (lightboxRoleIndex - 1 + ROLE_SHOWCASES.length) %
+                        ROLE_SHOWCASES.length
+                    )
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#E6D9C8] bg-[#FAF6F0] px-2.5 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#EFE6DA]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxRoleIndex(
+                      (lightboxRoleIndex + 1) % ROLE_SHOWCASES.length
+                    )
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#E6D9C8] bg-[#FAF6F0] px-2.5 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#EFE6DA]"
+                >
+                  Próximo
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightboxRoleIndex(null)}
+                  className="cursor-pointer rounded-lg bg-[#FAF6F0] p-1.5 text-[#3E2723] hover:bg-[#EFE6DA]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={lightboxImage.src}
-              alt={lightboxImage.title}
-              className="max-h-[82vh] w-auto rounded-xl object-contain"
-            />
+            <div className="max-h-[82vh] overflow-auto rounded-xl bg-[#FAF6F0] p-2 text-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightboxRole.imageSrc}
+                alt={lightboxRole.title}
+                onClick={() => setLightboxZoom((z) => !z)}
+                className={`mx-auto cursor-zoom-in rounded-xl object-contain transition-transform duration-200 ${
+                  lightboxZoom
+                    ? "max-h-none w-full scale-110 cursor-zoom-out"
+                    : "max-h-[78vh] w-auto"
+                }`}
+              />
+            </div>
           </div>
         </div>
       ) : null}

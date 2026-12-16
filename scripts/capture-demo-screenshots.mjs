@@ -82,7 +82,7 @@ async function main() {
       await saveShot(page, "perfil-admin.jpg");
 
       // func-reserva-hotel.jpg
-      await page.goto(`${BASE_URL}/dashboard/pedidos`, {
+      await page.goto(`${BASE_URL}/dashboard/pedidos?tab=hotel`, {
         waitUntil: "networkidle",
       });
       await waitForPageReady(page);
@@ -94,6 +94,13 @@ async function main() {
       });
       await waitForPageReady(page);
       await saveShot(page, "func-aviso-pedidos.jpg");
+
+      // func-reposicao.jpg (aba Reposições)
+      await page.goto(`${BASE_URL}/dashboard/pedidos?tab=reposicoes`, {
+        waitUntil: "networkidle",
+      });
+      await waitForPageReady(page);
+      await saveShot(page, "func-reposicao.jpg");
 
       // func-checkin.jpg (Thor selecionado)
       await page.goto(`${BASE_URL}/dashboard/checkin?dogId=seed-dog-thor`, {
@@ -146,6 +153,13 @@ async function main() {
       await waitForPageReady(page);
       await saveShot(page, "func-medicacao.jpg");
 
+      // func-contratos.jpg
+      await page.goto(`${BASE_URL}/dashboard/contratos`, {
+        waitUntil: "networkidle",
+      });
+      await waitForPageReady(page);
+      await saveShot(page, "func-contratos.jpg");
+
       // func-equipe-rh.jpg (Equipe & Filiais com nova função Administrativo e Fernanda)
       await page.goto(`${BASE_URL}/dashboard/equipe`, {
         waitUntil: "networkidle",
@@ -153,11 +167,16 @@ async function main() {
       await waitForPageReady(page);
       await saveShot(page, "func-equipe-rh.jpg");
 
-      // func-financeiro.jpg (aba Recebimentos)
+      // func-financeiro.jpg (aba Recebimentos com Detalhar despesas expandido)
       await page.goto(`${BASE_URL}/dashboard/financeiro`, {
         waitUntil: "networkidle",
       });
       await waitForPageReady(page);
+      const detailBtn = page.locator("button", { hasText: "Detalhar despesas" });
+      if (await detailBtn.count()) {
+        await detailBtn.first().click();
+        await page.waitForTimeout(400);
+      }
       await saveShot(page, "func-financeiro.jpg");
 
       // func-livro-caixa.jpg (aba Livro-Caixa Contábil)
@@ -170,10 +189,53 @@ async function main() {
       }
       await saveShot(page, "func-livro-caixa.jpg");
 
+      // func-inteligencia.jpg
+      await page.goto(`${BASE_URL}/dashboard/inteligencia`, {
+        waitUntil: "networkidle",
+      });
+      await waitForPageReady(page);
+      await saveShot(page, "func-inteligencia.jpg");
+
+      // func-aniversariantes.jpg
+      const birthdayHeading = page.locator("h2, h3", {
+        hasText: "Aniversariantes do Mês",
+      });
+      if (await birthdayHeading.count()) {
+        await birthdayHeading.first().scrollIntoViewIfNeeded();
+        await page.waitForTimeout(500);
+      }
+      await saveShot(page, "func-aniversariantes.jpg");
+
+      // func-nescau.jpg (/dashboard com widget da nescAU aberto e respondendo)
+      await page.goto(`${BASE_URL}/dashboard`, {
+        waitUntil: "networkidle",
+      });
+      await waitForPageReady(page);
+      const nescauOpenBtn = page.locator("button", { hasText: "nescAU" }).last();
+      if (await nescauOpenBtn.count()) {
+        await nescauOpenBtn.click();
+        await page.waitForTimeout(400);
+        const quickChip = page.locator("button", {
+          hasText: "Resumo financeiro do mês",
+        });
+        if (await quickChip.count()) {
+          await quickChip.first().click();
+          await page.waitForTimeout(3500);
+        } else {
+          const input = page.locator('input[placeholder*="Pergunte"]');
+          if (await input.count()) {
+            await input.first().fill("Resumo financeiro do mês");
+            await page.locator('button[aria-label="Enviar pergunta para nescAU"]').click();
+            await page.waitForTimeout(3500);
+          }
+        }
+      }
+      await saveShot(page, "func-nescau.jpg");
+
       await context.close();
     }
 
-    // 2. Perfil Tutor Mobile (Mariana Costa)
+    // 2. Perfil Tutor Mobile (Mariana Costa) + func-pix-tutor.jpg
     {
       const { context, page } = await loginAndOpen(browser, {
         email: "tutor01@happydog-homolog.com.br",
@@ -182,6 +244,23 @@ async function main() {
         viewport: { width: 430, height: 932 },
       });
       await saveShot(page, "perfil-tutor-mobile.jpg");
+
+      const financeHeading = page.locator("h2", {
+        hasText: "Financeiro & Contratos",
+      });
+      if (await financeHeading.count()) {
+        await financeHeading.first().scrollIntoViewIfNeeded();
+        await page.waitForTimeout(400);
+      }
+      const tutorDetailBtn = page.locator("button", {
+        hasText: "Detalhar despesas",
+      });
+      if (await tutorDetailBtn.count()) {
+        await tutorDetailBtn.first().click();
+        await page.waitForTimeout(400);
+      }
+      await saveShot(page, "func-pix-tutor.jpg");
+
       await context.close();
     }
 
@@ -234,7 +313,7 @@ async function main() {
       await context.close();
     }
 
-    console.log("Todos os 17 screenshots foram capturados com sucesso!");
+    console.log("Todos os 23 screenshots (6 perfis + 17 funcionalidades) foram capturados com sucesso!");
   } finally {
     await browser.close();
   }
