@@ -1081,8 +1081,26 @@ async function main() {
     ],
   });
 
-  // 9. Comunicação (1 Comunicado Geral + 1 Recado Interno)
+  // 8B. Reserva pendente de Hotel para demonstrar badge em Pedidos
+  await prisma.hotelReservation.create({
+    data: {
+      id: "seed-hotel-pending-bolinha",
+      tenantId: tenant.id,
+      branchId: pauloFranco.id,
+      dogId: "seed-dog-bolinha",
+      tutorId: "seed-tutor-03",
+      checkInDate: tomorrowDate,
+      checkOutDate: inThreeDaysDate,
+      dailyRate: 140,
+      status: HotelReservationStatus.PENDING,
+      notes: "Solicitação de hospedagem para o próximo fim de semana (demo).",
+    },
+  });
+
+  // 9. Comunicação (1 Comunicado Geral + 1 Recado Interno + 1 Mensagem Direta Não Lida de Tutor)
   const danyUser = createdStaffByEmail.get("dany@happydog-homolog.com.br")!;
+  const monitorUser = createdStaffByEmail.get("monitor@happydog-homolog.com.br")!;
+  const banhoUser = createdStaffByEmail.get("banho@happydog-homolog.com.br")!;
 
   await prisma.message.createMany({
     data: [
@@ -1105,6 +1123,128 @@ async function main() {
         senderName: danyUser.name,
         content:
           "Atenção equipe: conferir a mochila e o remédio do Thor no check-out de hoje e revisar os horários do banho.",
+      },
+      {
+        id: "seed-msg-tutor-unread-1",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        channel: MessageChannel.TUTOR_DIRECT,
+        tutorId: "seed-tutor-01",
+        senderUserId: "seed-user-tutor01",
+        senderName: "Mariana Costa",
+        content:
+          "Oi equipe! Hoje vou buscar a Pipoca e o Paçoca por volta das 17h40, já deixei o aviso na portaria. Obrigada!",
+        readByStaffAt: null,
+        readByTutorAt: now,
+      },
+    ],
+  });
+
+  // 9B. Financeiro, Despesas e Folha (Mês Atual para Livro-Caixa e RH vivos)
+  const currentMonthSP = todaySP.slice(0, 7);
+
+  await prisma.ledgerEntry.createMany({
+    data: [
+      {
+        id: "seed-ledger-tutor01-monthly",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        tutorId: "seed-tutor-01",
+        dogId: "seed-dog-pipoca",
+        category: "MONTHLY",
+        description: "Mensalidade 3x/semana — Pipoca & Paçoca (10% desc. irmãos)",
+        amount: 1615,
+        referenceMonth: currentMonthSP,
+        status: "PAID",
+        paidAt: now,
+      },
+      {
+        id: "seed-ledger-tutor02-monthly",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        tutorId: "seed-tutor-02",
+        dogId: "seed-dog-thor",
+        category: "MONTHLY",
+        description: "Mensalidade 5x/semana — Thor & Maya (10% desc. irmãos)",
+        amount: 2280,
+        referenceMonth: currentMonthSP,
+        status: "PAID",
+        paidAt: now,
+      },
+      {
+        id: "seed-ledger-tutor03-hotel",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        tutorId: "seed-tutor-03",
+        dogId: "seed-dog-amora",
+        category: "HOTEL",
+        description: "Hospedagem Hotel — Amora (3 diárias)",
+        amount: 420,
+        referenceMonth: currentMonthSP,
+        status: "OPEN",
+      },
+    ],
+  });
+
+  await prisma.expenseEntry.createMany({
+    data: [
+      {
+        id: "seed-expense-racao-1",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        description: "Compra de Petiscos Naturais e Tapetes Higiênicos",
+        category: "Insumos Operacionais",
+        supplierName: "PetDistribuidora SP",
+        amount: 640,
+        expenseDate: now,
+        paymentMethod: "PIX",
+        status: "PAID",
+        createdByUserId: danyUser.id,
+      },
+      {
+        id: "seed-expense-energia-1",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        description: "Conta de Energia Elétrica — Unidade Paulo Franco",
+        category: "Infraestrutura",
+        supplierName: "Enel SP",
+        amount: 485.5,
+        expenseDate: now,
+        paymentMethod: "BOLETO",
+        status: "PAID",
+        createdByUserId: danyUser.id,
+      },
+    ],
+  });
+
+  await prisma.staffPayrollRecord.createMany({
+    data: [
+      {
+        id: "seed-payroll-monitor-1",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        userId: monitorUser.id,
+        referenceMonth: currentMonthSP,
+        baseSalary: 2600,
+        bonus: 250,
+        deductions: 180,
+        netAmount: 2670,
+        pixKey: "lucas.monitor@happydog-homolog.com.br",
+        status: "PAID",
+        paidAt: now,
+      },
+      {
+        id: "seed-payroll-banho-1",
+        tenantId: tenant.id,
+        branchId: pauloFranco.id,
+        userId: banhoUser.id,
+        referenceMonth: currentMonthSP,
+        baseSalary: 2400,
+        bonus: 320,
+        deductions: 160,
+        netAmount: 2560,
+        pixKey: "carla.banho@happydog-homolog.com.br",
+        status: "PENDING",
       },
     ],
   });

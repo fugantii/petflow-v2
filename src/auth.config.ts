@@ -20,10 +20,16 @@ const PUBLIC_PREFIX_ROUTES = [
   "/api/manifest/",
   "/audio/",
   "/images/",
+  "/downloads/",
 ];
+
+const PUBLIC_EXTENSIONS = /\.(?:svg|png|jpg|jpeg|gif|webp|ico|mp3|wav|ogg|m4a|xlsx|csv)$/i;
 
 export function isPublicRoute(pathname: string): boolean {
   if (PUBLIC_EXACT_ROUTES.has(pathname)) {
+    return true;
+  }
+  if (PUBLIC_EXTENSIONS.test(pathname)) {
     return true;
   }
   return PUBLIC_PREFIX_ROUTES.some((prefix) => pathname.startsWith(prefix));
@@ -44,6 +50,7 @@ export const authConfig: NextAuthConfig = {
       if (
         pathname.startsWith("/audio/") ||
         pathname.startsWith("/images/") ||
+        pathname.startsWith("/downloads/") ||
         isPublicRoute(pathname)
       ) {
         return true;

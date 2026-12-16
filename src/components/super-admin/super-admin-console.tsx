@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   Headset,
   LogOut,
+  Mail,
   PawPrint,
   Plus,
   Power,
@@ -230,7 +231,15 @@ export function SuperAdminConsole({
               className="inline-flex items-center gap-2 rounded-xl border border-[#7C4A21] bg-white px-3.5 py-2 text-sm font-semibold text-[#7C4A21] transition hover:bg-[#FAF6F0]"
             >
               <Presentation className="h-4 w-4" />
-              Apresentação Comercial (Pitch & Planos)
+              Apresentação Comercial (Pitch &amp; Planos)
+            </Link>
+
+            <Link
+              href="/super-admin/email-apresentacao"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#7C4A21] bg-[#FAF6F0] px-3.5 py-2 text-sm font-semibold text-[#7C4A21] transition hover:bg-[#EFE6DA]"
+            >
+              <Mail className="h-4 w-4" />
+              Enviar E-mail de Apresentação (HappyDog)
             </Link>
 
             <Link

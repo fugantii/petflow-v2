@@ -1,17 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
   Bath,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  ClipboardCheck,
-  FileSignature,
-  MapPinCheck,
+  Copy,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  KeyRound,
+  Maximize2,
   Monitor,
   Pause,
   PawPrint,
@@ -19,111 +23,63 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
-  Tablet,
   Tv,
+  UserCheck,
+  Users,
   Volume2,
   VolumeX,
-  Wallet,
+  X,
 } from "lucide-react";
-
-interface PresentationSlide {
-  id: number;
-  tag: string;
-  title: string;
-  subtitle: string;
-  imageSrc?: string;
-  imageAlt?: string;
-  highlights: string[];
-  audioSrc: string;
-}
-
-const SLIDES: PresentationSlide[] = [
-  {
-    id: 1,
-    tag: "PetFlow • Apresentação Oficial",
-    title: "Mais tempo cuidando dos cães, menos tempo em planilhas",
-    subtitle:
-      "Plataforma completa pensada para HappyDog (Paulo Franco) e HappyDoguinhos (Camândulas), conectando tutores, pátio, banho e gestão financeira em um único lugar.",
-    highlights: [
-      "Duas unidades conectadas com isolamento e visão gerencial unificada",
-      "Experiência acolhedora no tema Sépia, leve em qualquer celular, tablet ou TV",
-      "Assistente virtual nescAU integrada para apoiar tutores e equipe",
-    ],
-    audioSrc: "/audio/apresentacao/slide-1.mp3",
-  },
-  {
-    id: 2,
-    tag: "Slide 2 de 5 • Experiência do Tutor",
-    title: "Portal do Tutor transparente, prático e seguro pela LGPD",
-    subtitle:
-      "Tudo o que a família precisa acompanhar no dia a dia sem mensagens perdidas no WhatsApp.",
-    imageSrc: "/images/apresentacao/slide-tutor.jpg",
-    imageAlt: "Experiência do Tutor no PetFlow",
-    highlights: [
-      "Portaria Expressa com GPS pontual e transparência LGPD (zero rastreamento de trajeto)",
-      "Diário limpo com refeições, humor, fezes, foto do dia e histórico de hotel",
-      "Contratos e aditivos assinados digitalmente com registro de data e IP",
-      "Fichas de hotel imprimíveis, gestão de co-tutores e suporte da nescAU",
-    ],
-    audioSrc: "/audio/apresentacao/slide-2.mp3",
-  },
-  {
-    id: 3,
-    tag: "Slide 3 de 5 • Pátio, Banho e Prontuário",
-    title: "Operação de pátio sincronizada com a TV e segurança clínica",
-    subtitle:
-      "Cada medicação, refeição e banho com rastreabilidade clara para monitores, banhistas e veterinária.",
-    imageSrc: "/images/apresentacao/slide-patio.jpg",
-    imageAlt: "Pátio, Banho e Prontuário no PetFlow",
-    highlights: [
-      "Modo TV no pátio com alerta visual e sonoro de retirada e chamada do banho em tempo real",
-      "Fluxo sincronizado Banho ↔ TV ↔ OK para saber exatamente quem está no banho ou pronto",
-      "Check-in estruturado com Remédio 1 e 2, anexo de receita médica e conferência obrigatória no check-out",
-      "Abas dedicadas de Alimentação e Medicação com alertas de atraso para a equipe e gerência",
-    ],
-    audioSrc: "/audio/apresentacao/slide-3.mp3",
-  },
-  {
-    id: 4,
-    tag: "Slide 4 de 5 • Gestão, Financeiro e Livro-Caixa",
-    title: "Controle financeiro justo, contabilidade organizada e RH integrado",
-    subtitle:
-      "Fechamento mensal sem dor de cabeça, com regras claras e proteção total dos dados.",
-    imageSrc: "/images/apresentacao/slide-gestao.jpg",
-    imageAlt: "Gestão, Financeiro e Livro-Caixa no PetFlow",
-    highlights: [
-      "Mensalidades automáticas por frequência semanal com desconto automático para irmãos",
-      "Regra justa de taxa de atraso por blocos após o horário de fechamento da filial",
-      "PDV / Loja integrada ao extrato do tutor e Livro-Caixa contábil com exportação CSV e PDF",
-      "Gestão de RH, holerites individuais e isolamento multi-tenant em conformidade com a LGPD",
-    ],
-    audioSrc: "/audio/apresentacao/slide-4.mp3",
-  },
-  {
-    id: 5,
-    tag: "Slide 5 de 5 • Implantação Simples",
-    title: "Implantação rápida com os aparelhos que você já tem",
-    subtitle:
-      "Sem servidor local e sem instalação complicada: acesse do navegador e comece com migração assistida.",
-    highlights: [
-      "Funciona em celulares, tablets e TVs comuns usando apenas um Fire TV ou Mi TV Stick",
-      "Migração assistida das planilhas atuais de tutores, cães, vacinas e mensalidades",
-      "Ambiente HappyDog Homolog pronto agora para testes com dados das duas unidades",
-    ],
-    audioSrc: "/audio/apresentacao/slide-5.mp3",
-  },
-];
+import {
+  ACCESS_ACCOUNTS,
+  ACCESS_CATEGORIES,
+  FEATURE_FILTERS,
+  FEATURE_TOUR_ITEMS,
+  ROLE_SHOWCASES,
+  SLIDES,
+  type AccessCategoryId,
+  type FeatureCategory,
+  type FeatureTourItem,
+  type RoleShowcaseItem,
+} from "@/components/presentation/presentation-data";
 
 const SILENT_SLIDE_DURATION_MS = 12_000;
+const HOMOLOG_LOGIN_URL =
+  "https://petflow-main.vercel.app/login/happydog-homolog";
+
+const ROLE_ICONS: Record<RoleShowcaseItem["id"], typeof ShieldCheck> = {
+  admin: ShieldCheck,
+  tutor: Smartphone,
+  tv: Tv,
+  banhista: Bath,
+  monitor: UserCheck,
+};
 
 export function PublicPresentationClient() {
+  // Video / Audio slide player state
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSingleSlidePlaying, setIsSingleSlidePlaying] = useState(false);
   const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
+  const [hasStartedVideo, setHasStartedVideo] = useState(false);
   const [slideProgress, setSlideProgress] = useState(0);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
+
+  // Interactive sections state
+  const [activeAccessTab, setActiveAccessTab] =
+    useState<AccessCategoryId>("admins");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [activeRoleId, setActiveRoleId] =
+    useState<RoleShowcaseItem["id"]>("admin");
+  const [featureFilter, setFeatureFilter] = useState<FeatureCategory>("all");
+
+  // Modals (Lightbox & Feature detail)
+  const [lightboxImage, setLightboxImage] = useState<{
+    src: string;
+    title: string;
+  } | null>(null);
+  const [selectedFeature, setSelectedFeature] =
+    useState<FeatureTourItem | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -175,18 +131,14 @@ export function PublicPresentationClient() {
       audio.load();
       await audio.play();
     } catch (err) {
-      if (expectedSession !== playbackSessionRef.current) {
-        return;
-      }
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return;
-      }
+      if (expectedSession !== playbackSessionRef.current) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
       const reason =
         err instanceof Error && err.message
           ? err.message
           : "O navegador bloqueou ou não conseguiu reproduzir o áudio.";
       setAudioError(
-        `Não foi possível reproduzir a narração deste slide (${reason}). Clique em "Ouvir / Pausar narração" para tentar novamente.`
+        `Não foi possível reproduzir a narração deste slide (${reason}). Clique em "Assistir Apresentação Narrada" para tentar novamente.`
       );
       setIsPlaying(false);
       setIsSingleSlidePlaying(false);
@@ -203,11 +155,8 @@ export function PublicPresentationClient() {
 
   useEffect(() => {
     clearTimers();
-
     if (isSingleSlidePlaying) {
-      return () => {
-        clearTimers();
-      };
+      return () => clearTimers();
     }
 
     const mySession = ++playbackSessionRef.current;
@@ -226,8 +175,7 @@ export function PublicPresentationClient() {
       silentIntervalRef.current = setInterval(() => {
         if (mySession !== playbackSessionRef.current) return;
         const elapsed = Date.now() - startedAt;
-        const pct = Math.min(100, (elapsed / SILENT_SLIDE_DURATION_MS) * 100);
-        setSlideProgress(pct);
+        setSlideProgress(Math.min(100, (elapsed / SILENT_SLIDE_DURATION_MS) * 100));
       }, 100);
 
       advanceTimerRef.current = setTimeout(() => {
@@ -242,12 +190,9 @@ export function PublicPresentationClient() {
         });
       }, SILENT_SLIDE_DURATION_MS);
 
-      return () => {
-        clearTimers();
-      };
+      return () => clearTimers();
     }
 
-    // Se o play já foi disparado diretamente no clique para este slide (desbloqueio iOS/Android), não reinicia
     if (activeSlideInClickRef.current === currentSlide) {
       activeSlideInClickRef.current = null;
       return;
@@ -255,21 +200,16 @@ export function PublicPresentationClient() {
 
     void playSlideAudio(currentSlide, mySession);
 
-    return () => {
-      clearTimers();
-    };
+    return () => clearTimers();
   }, [currentSlide, isPlaying, isVoiceEnabled, isSingleSlidePlaying]);
-
-  const slide = SLIDES[currentSlide];
 
   function handleAudioTimeUpdate() {
     if ((!isPlaying && !isSingleSlidePlaying) || !isVoiceEnabled) return;
     const audio = audioRef.current;
-    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) {
-      return;
-    }
-    const pct = Math.min(100, Math.max(0, (audio.currentTime / audio.duration) * 100));
-    setSlideProgress(pct);
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    setSlideProgress(
+      Math.min(100, Math.max(0, (audio.currentTime / audio.duration) * 100))
+    );
   }
 
   function handleAudioEnded() {
@@ -278,7 +218,6 @@ export function PublicPresentationClient() {
       setSlideProgress(0);
       return;
     }
-
     if (!isPlaying || !isVoiceEnabled) return;
     const mySession = playbackSessionRef.current;
     setSlideProgress(100);
@@ -301,7 +240,7 @@ export function PublicPresentationClient() {
   function handleAudioError() {
     if (!isPlaying && !isSingleSlidePlaying) return;
     setAudioError(
-      `Falha ao carregar o arquivo de áudio do slide ${currentSlide + 1}. Verifique sua conexão e tente novamente.`
+      `Falha ao carregar o arquivo de áudio do slide ${currentSlide + 1}.`
     );
     setIsPlaying(false);
     setIsSingleSlidePlaying(false);
@@ -316,9 +255,11 @@ export function PublicPresentationClient() {
     setIsSingleSlidePlaying(false);
     activeSlideInClickRef.current = null;
     setCurrentSlide(safe);
+    setHasStartedVideo(true);
   }
 
   function handleTogglePlay() {
+    setHasStartedVideo(true);
     if (isPlaying) {
       stopPlayback();
       setIsPlaying(false);
@@ -343,24 +284,6 @@ export function PublicPresentationClient() {
     setIsPlaying(true);
   }
 
-  function handleToggleSingleSlideAudio() {
-    if (isSingleSlidePlaying || (isPlaying && isVoiceEnabled)) {
-      stopPlayback();
-      setIsPlaying(false);
-      setIsSingleSlidePlaying(false);
-      return;
-    }
-
-    clearTimers();
-    setAudioError(null);
-    setIsPlaying(false);
-    setIsVoiceEnabled(true);
-    setIsSingleSlidePlaying(true);
-    const session = ++playbackSessionRef.current;
-    activeSlideInClickRef.current = currentSlide;
-    void playSlideAudio(currentSlide, session);
-  }
-
   function handleToggleVoice() {
     clearTimers();
     resetAudioElement();
@@ -371,110 +294,35 @@ export function PublicPresentationClient() {
     setIsVoiceEnabled((prev) => !prev);
   }
 
-  function renderVisualFallback(slideId: number) {
-    if (slideId === 2) {
-      return (
-        <div className="flex h-full min-h-[260px] flex-col justify-between rounded-2xl border border-[#E6D9C8] bg-gradient-to-br from-[#FAF6F0] to-[#F3E7D7] p-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#7C4A21] text-white">
-              <MapPinCheck className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-xs font-bold uppercase text-[#7C4A21]">
-                Portal do Tutor PetFlow
-              </p>
-              <p className="text-base font-bold text-[#3E2723]">
-                Portaria GPS + Diário + Contratos
-              </p>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3 pt-4">
-            <div className="rounded-xl bg-white p-3 shadow-2xs">
-              <FileSignature className="h-5 w-5 text-[#7C4A21]" />
-              <p className="mt-1.5 text-xs font-bold text-[#3E2723]">
-                Assinatura com IP
-              </p>
-            </div>
-            <div className="rounded-xl bg-white p-3 shadow-2xs">
-              <Sparkles className="h-5 w-5 text-[#7C4A21]" />
-              <p className="mt-1.5 text-xs font-bold text-[#3E2723]">
-                Assistente nescAU
-              </p>
-            </div>
-          </div>
-        </div>
-      );
+  async function handleCopy(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      // ignore clipboard errors
     }
-
-    if (slideId === 3) {
-      return (
-        <div className="flex h-full min-h-[260px] flex-col justify-between rounded-2xl border border-[#E6D9C8] bg-gradient-to-br from-[#FAF6F0] to-[#F3E7D7] p-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#7C4A21] text-white">
-              <Tv className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-xs font-bold uppercase text-[#7C4A21]">
-                Operação de Pátio
-              </p>
-              <p className="text-base font-bold text-[#3E2723]">
-                Modo TV + Banho + Medicação
-              </p>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3 pt-4">
-            <div className="rounded-xl bg-white p-3 shadow-2xs">
-              <Bath className="h-5 w-5 text-[#7C4A21]" />
-              <p className="mt-1.5 text-xs font-bold text-[#3E2723]">
-                Chamada Banho ↔ TV
-              </p>
-            </div>
-            <div className="rounded-xl bg-white p-3 shadow-2xs">
-              <ClipboardCheck className="h-5 w-5 text-[#7C4A21]" />
-              <p className="mt-1.5 text-xs font-bold text-[#3E2723]">
-                Check-out Conferido
-              </p>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="flex h-full min-h-[260px] flex-col justify-between rounded-2xl border border-[#E6D9C8] bg-gradient-to-br from-[#FAF6F0] to-[#F3E7D7] p-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#7C4A21] text-white">
-            <Wallet className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-bold uppercase text-[#7C4A21]">
-              Gestão & Contabilidade
-            </p>
-            <p className="text-base font-bold text-[#3E2723]">
-              Livro-Caixa + RH + LGPD
-            </p>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3 pt-4">
-          <div className="rounded-xl bg-white p-3 shadow-2xs">
-            <ShieldCheck className="h-5 w-5 text-[#7C4A21]" />
-            <p className="mt-1.5 text-xs font-bold text-[#3E2723]">
-              Isolamento Multi-Filial
-            </p>
-          </div>
-          <div className="rounded-xl bg-white p-3 shadow-2xs">
-            <CheckCircle2 className="h-5 w-5 text-[#7C4A21]" />
-            <p className="mt-1.5 text-xs font-bold text-[#3E2723]">
-              Exportação CSV/PDF
-            </p>
-          </div>
-        </div>
-      </div>
-    );
   }
 
+  const slide = SLIDES[currentSlide];
+
+  const filteredAccounts = useMemo(
+    () => ACCESS_ACCOUNTS.filter((acc) => acc.category === activeAccessTab),
+    [activeAccessTab]
+  );
+
+  const activeRole = useMemo(
+    () => ROLE_SHOWCASES.find((r) => r.id === activeRoleId) ?? ROLE_SHOWCASES[0],
+    [activeRoleId]
+  );
+
+  const filteredFeatures = useMemo(() => {
+    if (featureFilter === "all") return FEATURE_TOUR_ITEMS;
+    return FEATURE_TOUR_ITEMS.filter((f) => f.category === featureFilter);
+  }, [featureFilter]);
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF6F0] text-[#3E2723]">
+    <div className="min-h-screen bg-[#FAF6F0] text-[#3E2723]">
       <audio
         ref={audioRef}
         preload="auto"
@@ -483,343 +331,824 @@ export function PublicPresentationClient() {
         onError={handleAudioError}
       />
 
-      {/* Barra superior */}
-      <header className="border-b border-[#E6D9C8] bg-[#FFFFFF]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-3.5">
+      {/* Barra de Navegação Fixa */}
+      <header className="sticky top-0 z-40 border-b border-[#E6D9C8] bg-[#FFFFFF]/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C4A21] text-white shadow-xs">
               <PawPrint className="h-5 w-5" />
             </div>
             <div>
               <p className="text-sm font-bold text-[#3E2723]">
-                PetFlow • Apresentação Interativa
+                PetFlow × HappyDog
               </p>
-              <p className="text-xs text-[#6D4C41]">
-                HappyDog (Paulo Franco) & HappyDoguinhos (Camândulas)
+              <p className="text-[11px] text-[#6D4C41]">
+                Central Interativa de Demonstração
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleTogglePlay}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-                isPlaying
-                  ? "bg-[#3E2723] text-white hover:bg-[#2C1B18]"
-                  : "bg-[#7C4A21] text-white hover:bg-[#653B19]"
-              }`}
-            >
-              {isPlaying ? (
-                <>
-                  <Pause className="h-4 w-4" />
-                  Pausar
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4" />
-                  Assistir Apresentação (Modo Vídeo)
-                </>
-              )}
-            </button>
+          <nav className="hidden items-center gap-1.5 md:flex">
+            {[
+              { href: "#video", label: "1. Vídeo" },
+              { href: "#acessos", label: "2. Acessos & Planilha" },
+              { href: "#perfis", label: "3. Visão por Perfil" },
+              { href: "#funcionalidades", label: "4. Guia de Funcionalidades" },
+            ].map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-[#6D4C41] transition hover:bg-[#FAF6F0] hover:text-[#7C4A21]"
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
 
-            <button
-              type="button"
-              onClick={handleToggleVoice}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3.5 py-2 text-xs font-semibold text-[#3E2723] transition hover:bg-[#EFE6DA] sm:text-sm"
-            >
-              {isVoiceEnabled ? (
-                <>
-                  <Volume2 className="h-4 w-4 text-[#7C4A21]" />
-                  Voz Neural Ativa
-                </>
-              ) : (
-                <>
-                  <VolumeX className="h-4 w-4 text-[#8D6E63]" />
-                  Mudo (12s/slide)
-                </>
-              )}
-            </button>
+          <a
+            href="/login/happydog-homolog"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#653B19] sm:text-sm"
+          >
+            Abrir HappyDog Homolog
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
 
-            <Link
-              href="/login/happydog-homolog"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#7C4A21] bg-white px-3.5 py-2 text-xs font-semibold text-[#7C4A21] transition hover:bg-[#FAF6F0] sm:text-sm"
+        {/* Navegação rápida mobile */}
+        <div className="flex gap-1.5 overflow-x-auto border-t border-[#EFE6DA] px-4 py-2 md:hidden">
+          {[
+            { href: "#video", label: "1. Vídeo" },
+            { href: "#acessos", label: "2. Acessos" },
+            { href: "#perfis", label: "3. Perfis" },
+            { href: "#funcionalidades", label: "4. Funcionalidades" },
+          ].map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="shrink-0 rounded-full border border-[#E6D9C8] bg-[#FAF6F0] px-3 py-1 text-[11px] font-semibold text-[#7C4A21]"
             >
-              Entrar no Sistema
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
+              {item.label}
+            </a>
+          ))}
         </div>
       </header>
 
-      {/* Conteúdo do slide */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-5 py-8">
-        <div className="rounded-3xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-sm sm:p-10">
-          {/* Barra de progresso do slide em tempo real */}
-          <div className="mb-5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE6DA]">
-            <div
-              className="h-full rounded-full bg-[#7C4A21] transition-[width] duration-150 ease-linear"
-              style={{ width: `${slideProgress}%` }}
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF6F0] px-3.5 py-1 text-xs font-bold text-[#7C4A21]">
-              <Sparkles className="h-3.5 w-3.5" />
-              {slide.tag}
-            </span>
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleToggleSingleSlideAudio}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3 py-1.5 text-xs font-semibold text-[#7C4A21] transition hover:bg-[#EFE6DA]"
-              >
-                {isSingleSlidePlaying || (isPlaying && isVoiceEnabled) ? (
-                  <>
-                    <Pause className="h-3.5 w-3.5" />
-                    Ouvir / Pausar narração
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="h-3.5 w-3.5" />
-                    Ouvir / Pausar narração
-                  </>
-                )}
-              </button>
-              <span className="text-xs font-semibold text-[#6D4C41]">
-                Slide {currentSlide + 1} de {SLIDES.length}
+      <main className="mx-auto max-w-7xl space-y-16 px-4 py-8 sm:px-6 lg:py-12">
+        {/* ============================================================
+            SEÇÃO 1 — APRESENTAÇÃO EM VÍDEO NARRADO (VOZ FEMININA MP3)
+           ============================================================ */}
+        <section id="video" className="scroll-mt-24">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#7C4A21] shadow-2xs ring-1 ring-[#E6D9C8]">
+                <Sparkles className="h-3.5 w-3.5" />
+                Tour Guiado • 2 minutos
               </span>
+              <h1 className="mt-2 text-2xl font-bold text-[#3E2723] sm:text-3xl">
+                Conheça o PetFlow preparado para a HappyDog
+              </h1>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E6D9C8] bg-white px-4 py-2">
+              <Image
+                src="/images/happydog-logo.png"
+                alt="HappyDog"
+                width={120}
+                height={52}
+                unoptimized
+                className="h-12 w-auto max-w-[140px] object-contain"
+              />
+              <div className="text-xs text-[#6D4C41]">
+                <p className="font-bold text-[#3E2723]">Paulo Franco &amp; Camândulas</p>
+                <p>Ambiente Homolog Ativo</p>
+              </div>
             </div>
           </div>
 
-          {audioError ? (
-            <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-950">
-              {audioError}
-            </div>
-          ) : null}
-
-          {slide.id === 1 ? (
-            <div className="mt-6 grid items-center gap-8 lg:grid-cols-12">
-              <div className="space-y-5 lg:col-span-7">
-                <h1 className="text-2xl font-bold leading-tight text-[#3E2723] sm:text-4xl">
-                  {slide.title}
-                </h1>
-                <p className="text-sm leading-relaxed text-[#6D4C41] sm:text-base">
-                  {slide.subtitle}
-                </p>
-
-                <ul className="space-y-2.5">
-                  {slide.highlights.map((item) => (
-                    <li
-                      key={item}
-                      className="flex items-start gap-2.5 text-sm text-[#3E2723]"
-                    >
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#7C4A21]" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="flex flex-col items-center justify-center gap-6 rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-8 lg:col-span-5">
-                <div className="flex flex-wrap items-center justify-center gap-6">
-                  <div className="flex flex-col items-center gap-2 rounded-2xl bg-white p-4 shadow-xs">
-                    <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-[#7C4A21] text-white">
-                      <PawPrint className="h-10 w-10" />
-                    </div>
-                    <span className="text-xs font-bold text-[#3E2723]">
-                      PetFlow
-                    </span>
-                  </div>
-
-                  <span className="text-xl font-bold text-[#7C4A21]">+</span>
-
-                  <div className="flex flex-col items-center gap-2 rounded-2xl bg-white p-4 shadow-xs">
-                    <Image
-                      src="/images/happydog-logo.png"
-                      alt="HappyDog"
-                      width={180}
-                      height={96}
-                      unoptimized
-                      className="h-24 w-auto max-w-[180px] object-contain"
-                    />
-                  </div>
+          {/* Moldura estilo Player de Vídeo */}
+          <div className="relative overflow-hidden rounded-3xl border border-[#DFD2C0] bg-[#FFFFFF] shadow-md">
+            {/* Overlay convidativo inicial */}
+            {!hasStartedVideo && !isPlaying ? (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#3E2723]/75 p-6 text-center text-white backdrop-blur-[2px]">
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#7C4A21] shadow-lg ring-4 ring-white/25">
+                  <Play className="ml-1 h-8 w-8 text-white" />
                 </div>
-
-                <div className="w-full rounded-xl border border-[#E6D9C8] bg-white px-4 py-3 text-center text-xs text-[#6D4C41]">
-                  Preparado para{" "}
-                  <strong className="text-[#3E2723]">
-                    HappyDog (Paulo Franco)
-                  </strong>{" "}
-                  e{" "}
-                  <strong className="text-[#3E2723]">
-                    HappyDoguinhos (Camândulas)
-                  </strong>
-                </div>
-              </div>
-            </div>
-          ) : slide.id === 5 ? (
-            <div className="mt-6 grid items-center gap-8 lg:grid-cols-12">
-              <div className="space-y-5 lg:col-span-7">
-                <h1 className="text-2xl font-bold leading-tight text-[#3E2723] sm:text-3xl">
-                  {slide.title}
-                </h1>
-                <p className="text-sm leading-relaxed text-[#6D4C41] sm:text-base">
-                  {slide.subtitle}
+                <h2 className="max-w-xl text-xl font-bold sm:text-2xl">
+                  Apresentação Executiva PetFlow × HappyDog
+                </h2>
+                <p className="mt-2 max-w-lg text-xs text-white/85 sm:text-sm">
+                  5 slides narrados com voz neural mostrando a operação do Portal do Tutor,
+                  Modo TV no Pátio, Banho, Medicação e Livro-Caixa Contábil.
                 </p>
-
-                <ul className="space-y-2.5">
-                  {slide.highlights.map((item) => (
-                    <li
-                      key={item}
-                      className="flex items-start gap-2.5 text-sm text-[#3E2723]"
-                    >
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#7C4A21]" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="pt-2">
-                  <Link
-                    href="/login/happydog-homolog"
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#7C4A21] px-6 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#653B19]"
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleTogglePlay}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#7C4A21] px-6 py-3 text-sm font-bold text-white shadow-md transition hover:bg-[#915828]"
                   >
-                    <ShieldCheck className="h-5 w-5" />
-                    Acessar Ambiente HappyDog Homolog
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
+                    <Play className="h-4 w-4" />
+                    Assistir Apresentação Narrada (2 min)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHasStartedVideo(true)}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-4 py-3 text-xs font-semibold text-white transition hover:bg-white/20"
+                  >
+                    Explorar slides manualmente
+                  </button>
                 </div>
               </div>
+            ) : null}
 
-              <div className="grid grid-cols-2 gap-3 lg:col-span-5">
-                <div className="rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-4">
-                  <Smartphone className="h-6 w-6 text-[#7C4A21]" />
-                  <p className="mt-2 text-sm font-bold text-[#3E2723]">
-                    Celulares
-                  </p>
-                  <p className="mt-1 text-xs text-[#6D4C41]">
-                    Portal do Tutor e diário rápido no pátio.
-                  </p>
+            {/* Barra de progresso superior */}
+            <div className="h-1.5 w-full bg-[#EFE6DA]">
+              <div
+                className="h-full bg-[#7C4A21] transition-[width] duration-150 ease-linear"
+                style={{ width: `${slideProgress}%` }}
+              />
+            </div>
+
+            <div className="p-6 sm:p-9">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF6F0] px-3.5 py-1 text-xs font-bold text-[#7C4A21]">
+                  {slide.tag}
+                </span>
+                <span className="text-xs font-semibold text-[#6D4C41]">
+                  Slide {currentSlide + 1} de {SLIDES.length}
+                </span>
+              </div>
+
+              {audioError ? (
+                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-950">
+                  {audioError}
                 </div>
-                <div className="rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-4">
-                  <Tablet className="h-6 w-6 text-[#7C4A21]" />
-                  <p className="mt-2 text-sm font-bold text-[#3E2723]">
-                    Tablets
-                  </p>
-                  <p className="mt-1 text-xs text-[#6D4C41]">
-                    Check-in, medicações e refeições na mão.
-                  </p>
+              ) : null}
+
+              {slide.id === 1 ? (
+                <div className="mt-6 grid items-center gap-8 lg:grid-cols-12">
+                  <div className="space-y-4 lg:col-span-7">
+                    <h2 className="text-2xl font-bold leading-tight text-[#3E2723] sm:text-3xl">
+                      {slide.title}
+                    </h2>
+                    <p className="text-sm leading-relaxed text-[#6D4C41] sm:text-base">
+                      {slide.subtitle}
+                    </p>
+                    <ul className="space-y-2.5">
+                      {slide.highlights.map((item) => (
+                        <li
+                          key={item}
+                          className="flex items-start gap-2.5 text-sm text-[#3E2723]"
+                        >
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#7C4A21]" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="flex flex-col items-center justify-center gap-5 rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-7 lg:col-span-5">
+                    <div className="flex flex-wrap items-center justify-center gap-5">
+                      <div className="flex flex-col items-center gap-2 rounded-2xl bg-white p-4 shadow-2xs">
+                        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#7C4A21] text-white">
+                          <PawPrint className="h-8 w-8" />
+                        </div>
+                        <span className="text-xs font-bold text-[#3E2723]">PetFlow</span>
+                      </div>
+                      <span className="text-xl font-bold text-[#7C4A21]">×</span>
+                      <div className="flex items-center justify-center rounded-2xl bg-white p-4 shadow-2xs">
+                        <Image
+                          src="/images/happydog-logo.png"
+                          alt="HappyDog"
+                          width={180}
+                          height={96}
+                          unoptimized
+                          className="h-24 w-auto max-w-[180px] object-contain"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-center text-xs text-[#6D4C41]">
+                      Unidades <strong className="text-[#3E2723]">Paulo Franco</strong> &amp;{" "}
+                      <strong className="text-[#3E2723]">Camândulas</strong> integradas
+                    </p>
+                  </div>
                 </div>
-                <div className="rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-4">
-                  <Tv className="h-6 w-6 text-[#7C4A21]" />
-                  <p className="mt-2 text-sm font-bold text-[#3E2723]">
-                    TV + TV Stick
-                  </p>
-                  <p className="mt-1 text-xs text-[#6D4C41]">
-                    Modo TV no pátio sem comprar computador caro.
-                  </p>
+              ) : slide.id === 5 ? (
+                <div className="mt-6 grid items-center gap-8 lg:grid-cols-12">
+                  <div className="space-y-4 lg:col-span-7">
+                    <h2 className="text-2xl font-bold leading-tight text-[#3E2723] sm:text-3xl">
+                      {slide.title}
+                    </h2>
+                    <p className="text-sm leading-relaxed text-[#6D4C41] sm:text-base">
+                      {slide.subtitle}
+                    </p>
+                    <ul className="space-y-2.5">
+                      {slide.highlights.map((item) => (
+                        <li
+                          key={item}
+                          className="flex items-start gap-2.5 text-sm text-[#3E2723]"
+                        >
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#7C4A21]" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 lg:col-span-5">
+                    {[
+                      {
+                        icon: Smartphone,
+                        title: "Celulares",
+                        desc: "Portal do Tutor e diário rápido no pátio.",
+                      },
+                      {
+                        icon: Tv,
+                        title: "TV + TV Stick",
+                        desc: "Modo TV com Fire TV ou Mi TV Stick.",
+                      },
+                      {
+                        icon: Monitor,
+                        title: "Recepção",
+                        desc: "Financeiro, contratos e Livro-Caixa.",
+                      },
+                      {
+                        icon: ShieldCheck,
+                        title: "LGPD Nativa",
+                        desc: "Aceite de privacidade e isolamento por filial.",
+                      },
+                    ].map((box) => {
+                      const Icon = box.icon;
+                      return (
+                        <div
+                          key={box.title}
+                          className="rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-4"
+                        >
+                          <Icon className="h-5 w-5 text-[#7C4A21]" />
+                          <p className="mt-2 text-sm font-bold text-[#3E2723]">
+                            {box.title}
+                          </p>
+                          <p className="mt-1 text-xs text-[#6D4C41]">{box.desc}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-4">
-                  <Monitor className="h-6 w-6 text-[#7C4A21]" />
-                  <p className="mt-2 text-sm font-bold text-[#3E2723]">
-                    Recepção
-                  </p>
-                  <p className="mt-1 text-xs text-[#6D4C41]">
-                    Financeiro, contratos e Livro-Caixa no navegador.
-                  </p>
+              ) : (
+                <div className="mt-6 grid items-center gap-8 lg:grid-cols-12">
+                  <div className="space-y-4 lg:col-span-6">
+                    <h2 className="text-2xl font-bold leading-tight text-[#3E2723] sm:text-3xl">
+                      {slide.title}
+                    </h2>
+                    <p className="text-sm leading-relaxed text-[#6D4C41] sm:text-base">
+                      {slide.subtitle}
+                    </p>
+                    <ul className="space-y-2.5">
+                      {slide.highlights.map((item) => (
+                        <li
+                          key={item}
+                          className="flex items-start gap-2.5 text-sm text-[#3E2723]"
+                        >
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#7C4A21]" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="lg:col-span-6">
+                    {slide.imageSrc ? (
+                      <div className="overflow-hidden rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-2 shadow-xs">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={slide.imageSrc}
+                          alt={slide.imageAlt ?? slide.title}
+                          className="max-h-[340px] w-full rounded-xl object-contain"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+
+              {/* Controles limpos do Player */}
+              <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE6DA] pt-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleTogglePlay}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#653B19] sm:text-sm"
+                  >
+                    {isPlaying ? (
+                      <>
+                        <Pause className="h-4 w-4" />
+                        Pausar
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-4 w-4" />
+                        Reproduzir
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleVoice}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3.5 py-2 text-xs font-semibold text-[#3E2723] transition hover:bg-[#EFE6DA] sm:text-sm"
+                  >
+                    {isVoiceEnabled ? (
+                      <>
+                        <Volume2 className="h-4 w-4 text-[#7C4A21]" />
+                        Voz Ativa
+                      </>
+                    ) : (
+                      <>
+                        <VolumeX className="h-4 w-4 text-[#8D6E63]" />
+                        Mudo
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={currentSlide === 0}
+                    onClick={() => goToSlide(currentSlide - 1)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs font-semibold text-[#3E2723] transition hover:bg-[#FAF6F0] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Anterior
+                  </button>
+
+                  <div className="flex items-center gap-1.5 px-1">
+                    {SLIDES.map((s, idx) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => goToSlide(idx)}
+                        aria-label={`Slide ${idx + 1}`}
+                        className={`h-2.5 cursor-pointer rounded-full transition-all ${
+                          idx === currentSlide
+                            ? "w-7 bg-[#7C4A21]"
+                            : "w-2.5 bg-[#DFD2C0] hover:bg-[#B89F82]"
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={currentSlide === SLIDES.length - 1}
+                    onClick={() => goToSlide(currentSlide + 1)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs font-semibold text-[#3E2723] transition hover:bg-[#FAF6F0] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Próximo
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
                 </div>
               </div>
             </div>
-          ) : (
-            <div className="mt-6 grid items-center gap-8 lg:grid-cols-12">
-              <div className="space-y-5 lg:col-span-6">
-                <h1 className="text-2xl font-bold leading-tight text-[#3E2723] sm:text-3xl">
-                  {slide.title}
-                </h1>
-                <p className="text-sm leading-relaxed text-[#6D4C41] sm:text-base">
-                  {slide.subtitle}
+          </div>
+        </section>
+
+        {/* ============================================================
+            SEÇÃO 2 — ACESSO AO AMBIENTE HAPPYDOG HOMOLOG & PLANILHA
+           ============================================================ */}
+        <section id="acessos" className="scroll-mt-24 space-y-6">
+          <div className="rounded-3xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-xs sm:p-8">
+            <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+              <div className="space-y-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-bold text-[#7C4A21]">
+                  <KeyRound className="h-3.5 w-3.5" />
+                  Ambiente de Testes Pronto
+                </span>
+                <h2 className="text-2xl font-bold text-[#3E2723]">
+                  Acesso ao Ambiente HappyDog Homolog &amp; Planilha de Logins
+                </h2>
+                <p className="max-w-2xl text-sm text-[#6D4C41]">
+                  Todos os perfis (sócias, equipe, TV do pátio e 10 tutores de exemplo) já
+                  estão cadastrados com dados reais das unidades Paulo Franco e Camândulas.
                 </p>
+                <p className="text-xs font-medium text-[#7C4A21]">
+                  Link direto:{" "}
+                  <span className="underline">{HOMOLOG_LOGIN_URL}</span>
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <a
+                  href="/login/happydog-homolog"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#7C4A21] px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#653B19]"
+                >
+                  Acessar Ambiente de Testes
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+                <a
+                  href="/downloads/acessos-happydog-homolog.xlsx"
+                  download
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#7C4A21] bg-white px-4 py-3 text-xs font-bold text-[#7C4A21] transition hover:bg-[#FAF6F0] sm:text-sm"
+                >
+                  <FileSpreadsheet className="h-4 w-4" />
+                  Baixar Planilha Excel (.xlsx)
+                </a>
+                <a
+                  href="/downloads/acessos-happydog-homolog.csv"
+                  download
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-4 py-3 text-xs font-semibold text-[#3E2723] transition hover:bg-[#EFE6DA] sm:text-sm"
+                >
+                  <Download className="h-4 w-4 text-[#7C4A21]" />
+                  Baixar CSV (.csv)
+                </a>
+              </div>
+            </div>
+
+            {/* Abas de Categoria */}
+            <div className="mt-7 flex flex-wrap gap-2 border-b border-[#EFE6DA] pb-4">
+              {ACCESS_CATEGORIES.map((cat) => {
+                const active = activeAccessTab === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setActiveAccessTab(cat.id)}
+                    className={`cursor-pointer rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                      active
+                        ? "bg-[#7C4A21] text-white shadow-2xs"
+                        : "border border-[#E6D9C8] bg-[#FAF6F0] text-[#6D4C41] hover:bg-[#EFE6DA] hover:text-[#3E2723]"
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Tabela / Cartões de Logins */}
+            <div className="mt-5 grid gap-3.5 md:grid-cols-2">
+              {filteredAccounts.map((acc) => {
+                const emailKey = `${acc.id}-email`;
+                const pwdKey = `${acc.id}-pwd`;
+                return (
+                  <div
+                    key={acc.id}
+                    className="flex flex-col justify-between gap-3 rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0]/70 p-4 transition hover:border-[#CBB69C]"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-bold text-[#3E2723]">{acc.name}</p>
+                          <p className="text-xs font-medium text-[#6D4C41]">
+                            {acc.roleOrDogs}
+                          </p>
+                        </div>
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#7C4A21] ring-1 ring-[#E6D9C8]">
+                          {acc.branch}
+                        </span>
+                      </div>
+
+                      <p className="mt-2.5 rounded-lg bg-white px-3 py-1.5 text-xs text-[#6D4C41] ring-1 ring-[#EFE6DA]">
+                        <strong className="text-[#7C4A21]">O que testar:</strong>{" "}
+                        {acc.testTag}
+                      </p>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E6D9C8] bg-white px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold uppercase text-[#8D6E63]">
+                            E-mail
+                          </p>
+                          <p className="truncate text-xs font-semibold text-[#3E2723]">
+                            {acc.email}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(emailKey, acc.email)}
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#FAF6F0] px-2.5 py-1 text-[11px] font-semibold text-[#7C4A21] hover:bg-[#EFE6DA]"
+                        >
+                          {copiedKey === emailKey ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-700" />
+                              Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              Copiar
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E6D9C8] bg-white px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold uppercase text-[#8D6E63]">
+                            Senha
+                          </p>
+                          <p className="truncate font-mono text-xs font-bold text-[#7C4A21]">
+                            {acc.password}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(pwdKey, acc.password)}
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#FAF6F0] px-2.5 py-1 text-[11px] font-semibold text-[#7C4A21] hover:bg-[#EFE6DA]"
+                        >
+                          {copiedKey === pwdKey ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-700" />
+                              Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              Copiar
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* ============================================================
+            SEÇÃO 3 — O QUE CADA PERFIL ENXERGA
+           ============================================================ */}
+        <section id="perfis" className="scroll-mt-24 space-y-6">
+          <div className="text-center">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#7C4A21] ring-1 ring-[#E6D9C8]">
+              <Users className="h-3.5 w-3.5" />
+              Visão por Função
+            </span>
+            <h2 className="mt-2 text-2xl font-bold text-[#3E2723] sm:text-3xl">
+              O que cada perfil enxerga no PetFlow
+            </h2>
+            <p className="mx-auto mt-1 max-w-2xl text-sm text-[#6D4C41]">
+              Cada pessoa vê exatamente o que precisa para trabalhar ou acompanhar seu cão,
+              com telas reais capturadas do ambiente HappyDog Homolog.
+            </p>
+          </div>
+
+          {/* Seletor de 5 Perfis */}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            {ROLE_SHOWCASES.map((role) => {
+              const Icon = ROLE_ICONS[role.id];
+              const isSelected = role.id === activeRoleId;
+              return (
+                <button
+                  key={role.id}
+                  type="button"
+                  onClick={() => setActiveRoleId(role.id)}
+                  className={`flex cursor-pointer items-center justify-center gap-2 rounded-2xl border px-4 py-3.5 text-xs font-bold transition sm:text-sm ${
+                    isSelected
+                      ? "border-[#7C4A21] bg-[#7C4A21] text-white shadow-sm"
+                      : "border-[#E6D9C8] bg-white text-[#3E2723] hover:bg-[#FAF6F0]"
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      isSelected ? "text-white" : "text-[#7C4A21]"
+                    }`}
+                  />
+                  <span>{role.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Showcase do Perfil Selecionado */}
+          <div className="rounded-3xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-xs sm:p-8">
+            <div className="grid items-center gap-8 lg:grid-cols-12">
+              <div className="space-y-5 lg:col-span-5">
+                <div>
+                  <span className="inline-block rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-bold text-[#7C4A21]">
+                    {activeRole.label}
+                  </span>
+                  <h3 className="mt-2 text-xl font-bold text-[#3E2723] sm:text-2xl">
+                    {activeRole.title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[#6D4C41]">
+                    {activeRole.subtitle}
+                  </p>
+                </div>
 
                 <ul className="space-y-2.5">
-                  {slide.highlights.map((item) => (
+                  {activeRole.benefits.map((b) => (
                     <li
-                      key={item}
+                      key={b}
                       className="flex items-start gap-2.5 text-sm text-[#3E2723]"
                     >
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#7C4A21]" />
-                      <span>{item}</span>
+                      <span>{b}</span>
                     </li>
                   ))}
                 </ul>
+
+                <div className="rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-[#7C4A21]">
+                    Testar este perfil agora
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <p className="font-semibold text-[#3E2723]">
+                        {activeRole.loginEmail}
+                      </p>
+                      <p className="font-mono text-[#6D4C41]">
+                        Senha: <strong>{activeRole.loginPassword}</strong> • Rota:{" "}
+                        {activeRole.routeHint}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(`role-${activeRole.id}`, activeRole.loginEmail)
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DFD2C0] bg-white px-2.5 py-1.5 font-semibold text-[#7C4A21] hover:bg-[#EFE6DA]"
+                      >
+                        {copiedKey === `role-${activeRole.id}` ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-700" />
+                            Copiado
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            Copiar E-mail
+                          </>
+                        )}
+                      </button>
+                      <a
+                        href="/login/happydog-homolog"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#7C4A21] px-3 py-1.5 font-semibold text-white hover:bg-[#653B19]"
+                      >
+                        Abrir
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div className="lg:col-span-6">
-                {slide.imageSrc && !brokenImages[slide.id] ? (
-                  <div className="overflow-hidden rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] shadow-xs">
+              {/* Moldura Visual (Smartphone ou Navegador/TV) */}
+              <div className="flex justify-center lg:col-span-7">
+                {activeRole.isMobileFrame ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxImage({
+                        src: activeRole.imageSrc,
+                        title: `${activeRole.label} — ${activeRole.title}`,
+                      })
+                    }
+                    className="group relative cursor-pointer rounded-[2.2rem] border-[8px] border-[#3E2723] bg-[#3E2723] p-1.5 shadow-xl transition hover:scale-[1.01]"
+                  >
+                    <div className="mx-auto mb-1.5 h-1.5 w-16 rounded-full bg-[#6D4C41]" />
+                    <div className="relative overflow-hidden rounded-[1.6rem] bg-white">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={activeRole.imageSrc}
+                        alt={activeRole.title}
+                        className="h-[460px] w-auto object-contain"
+                      />
+                      <span className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-[#3E2723]/80 px-2.5 py-1 text-[11px] font-semibold text-white opacity-90 transition group-hover:opacity-100">
+                        <Maximize2 className="h-3 w-3" />
+                        Ampliar
+                      </span>
+                    </div>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxImage({
+                        src: activeRole.imageSrc,
+                        title: `${activeRole.label} — ${activeRole.title}`,
+                      })
+                    }
+                    className="group relative w-full cursor-pointer overflow-hidden rounded-2xl border border-[#DFD2C0] bg-[#FAF6F0] shadow-md transition hover:border-[#7C4A21]"
+                  >
+                    <div className="flex items-center justify-between border-b border-[#E6D9C8] bg-[#EFE6DA] px-4 py-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#C97A63]" />
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#D9A95B]" />
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#7A9E7E]" />
+                      </div>
+                      <span className="text-[11px] font-medium text-[#6D4C41]">
+                        petflow-main.vercel.app{activeRole.routeHint}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7C4A21]">
+                        <Maximize2 className="h-3 w-3" />
+                        Tela cheia
+                      </span>
+                    </div>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={slide.imageSrc}
-                      alt={slide.imageAlt ?? slide.title}
-                      onError={() =>
-                        setBrokenImages((prev) => ({
-                          ...prev,
-                          [slide.id]: true,
-                        }))
-                      }
-                      className="max-h-[380px] w-full object-contain"
+                      src={activeRole.imageSrc}
+                      alt={activeRole.title}
+                      className="w-full object-contain"
                     />
-                  </div>
-                ) : (
-                  renderVisualFallback(slide.id)
+                  </button>
                 )}
               </div>
             </div>
-          )}
+          </div>
+        </section>
 
-          {/* Controles de navegação */}
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-[#EFE6DA] pt-6">
-            <button
-              type="button"
-              disabled={currentSlide === 0}
-              onClick={() => goToSlide(currentSlide - 1)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-4 py-2 text-xs font-semibold text-[#3E2723] transition hover:bg-[#EFE6DA] disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
-            >
-              <ChevronLeft className="h-4 w-4" />
-              Anterior
-            </button>
-
-            <div className="flex items-center gap-2">
-              {SLIDES.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => goToSlide(idx)}
-                  aria-label={`Ir para slide ${idx + 1}`}
-                  className={`h-2.5 cursor-pointer rounded-full transition-all ${
-                    idx === currentSlide
-                      ? "w-8 bg-[#7C4A21]"
-                      : "w-2.5 bg-[#DFD2C0] hover:bg-[#B89F82]"
-                  }`}
-                />
-              ))}
+        {/* ============================================================
+            SEÇÃO 4 — DEMONSTRAÇÃO PASSO A PASSO DAS 11 FUNCIONALIDADES
+           ============================================================ */}
+        <section id="funcionalidades" className="scroll-mt-24 space-y-6">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#7C4A21] ring-1 ring-[#E6D9C8]">
+                Guia Visual Completo
+              </span>
+              <h2 className="mt-2 text-2xl font-bold text-[#3E2723] sm:text-3xl">
+                11 Funcionalidades na Prática
+              </h2>
+              <p className="mt-1 text-sm text-[#6D4C41]">
+                Clique em qualquer tela para ampliar em alta resolução e ver o passo a passo de uso.
+              </p>
             </div>
 
-            <button
-              type="button"
-              disabled={currentSlide === SLIDES.length - 1}
-              onClick={() => goToSlide(currentSlide + 1)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#653B19] disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
-            >
-              Próximo
-              <ChevronRight className="h-4 w-4" />
-            </button>
+            <div className="flex flex-wrap gap-1.5">
+              {FEATURE_FILTERS.map((f) => {
+                const active = featureFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setFeatureFilter(f.id)}
+                    className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                      active
+                        ? "bg-[#7C4A21] text-white"
+                        : "border border-[#E6D9C8] bg-white text-[#6D4C41] hover:bg-[#FAF6F0]"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredFeatures.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSelectedFeature(item)}
+                className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] text-left shadow-xs transition hover:-translate-y-0.5 hover:border-[#7C4A21] hover:shadow-md"
+              >
+                <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-[#EFE6DA] bg-[#FAF6F0]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={item.imageSrc}
+                    alt={item.title}
+                    className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
+                  />
+                  <span className="absolute top-2.5 left-2.5 rounded-full bg-[#3E2723]/80 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                    {item.categoryLabel}
+                  </span>
+                  <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#7C4A21] shadow-xs">
+                    <Maximize2 className="h-3 w-3" />
+                    Ver detalhes
+                  </span>
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between p-4">
+                  <div>
+                    <p className="text-base font-bold text-[#3E2723]">
+                      {idx + 1}. {item.title}
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-[#6D4C41]">
+                      {item.shortDesc}
+                    </p>
+                  </div>
+                  <p className="mt-3 text-xs font-bold text-[#7C4A21] group-hover:underline">
+                    Abrir passo a passo →
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
       </main>
 
-      <footer className="border-t border-[#E6D9C8] bg-[#FFFFFF] px-5 py-4 text-xs text-[#6D4C41]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+      <footer className="mt-12 border-t border-[#E6D9C8] bg-[#FFFFFF] px-5 py-5 text-xs text-[#6D4C41]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <span>PetFlow • Gestão para Creches, Hotéis e Centros Caninos</span>
           <div className="flex items-center gap-4">
             <Link href="/privacidade" className="hover:text-[#7C4A21] hover:underline">
@@ -831,6 +1160,119 @@ export function PublicPresentationClient() {
           </div>
         </div>
       </footer>
+
+      {/* Lightbox Tela Cheia (Seção 3) */}
+      {lightboxImage ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="relative max-h-[92vh] max-w-6xl overflow-hidden rounded-2xl bg-white p-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-2 flex items-center justify-between gap-4 px-2">
+              <p className="text-sm font-bold text-[#3E2723]">
+                {lightboxImage.title}
+              </p>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                className="cursor-pointer rounded-lg bg-[#FAF6F0] p-1.5 text-[#3E2723] hover:bg-[#EFE6DA]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxImage.src}
+              alt={lightboxImage.title}
+              className="max-h-[82vh] w-auto rounded-xl object-contain"
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Modal de Detalhes da Funcionalidade (Seção 4) */}
+      {selectedFeature ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          onClick={() => setSelectedFeature(null)}
+        >
+          <div
+            className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-[#E6D9C8] bg-[#FFFFFF] p-5 shadow-2xl sm:p-7"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <span className="inline-block rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-bold text-[#7C4A21]">
+                  {selectedFeature.categoryLabel}
+                </span>
+                <h3 className="mt-2 text-xl font-bold text-[#3E2723] sm:text-2xl">
+                  {selectedFeature.title}
+                </h3>
+                <p className="mt-1 text-sm text-[#6D4C41]">
+                  {selectedFeature.shortDesc}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedFeature(null)}
+                className="cursor-pointer rounded-xl border border-[#E6D9C8] bg-[#FAF6F0] p-2 text-[#3E2723] hover:bg-[#EFE6DA]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-5 overflow-hidden rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={selectedFeature.imageSrc}
+                alt={selectedFeature.title}
+                className="max-h-[440px] w-full rounded-xl object-contain"
+              />
+            </div>
+
+            <div className="mt-5 grid gap-4 md:grid-cols-12">
+              <div className="rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0] p-4 md:col-span-7">
+                <p className="text-xs font-bold uppercase tracking-wide text-[#7C4A21]">
+                  Como funciona na prática
+                </p>
+                <ol className="mt-2.5 space-y-2 text-sm text-[#3E2723]">
+                  {selectedFeature.howItWorks.map((step, idx) => (
+                    <li key={step} className="flex items-start gap-2.5">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#7C4A21] text-[11px] font-bold text-white">
+                        {idx + 1}
+                      </span>
+                      <span>{step}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="flex flex-col justify-between rounded-2xl border border-[#DFD2C0] bg-white p-4 md:col-span-5">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wide text-[#7C4A21]">
+                    Como testar em 30 segundos
+                  </p>
+                  <p className="mt-2 text-sm leading-relaxed text-[#3E2723]">
+                    {selectedFeature.testIn30Sec}
+                  </p>
+                </div>
+                <a
+                  href="/login/happydog-homolog"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-[#7C4A21] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#653B19]"
+                >
+                  Testar no HappyDog Homolog
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

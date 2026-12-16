@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import nodemailer from "nodemailer";
 import { escapeHtml } from "@/lib/html-security";
 
@@ -334,6 +336,54 @@ export async function sendPendingContractEmail(params: {
     return { sent: true };
   } catch (err) {
     console.error("Erro ao enviar e-mail de contrato pendente:", err);
+    return {
+      sent: false,
+      error: "Falha ao conectar no serviço de envio de e-mail.",
+    };
+  }
+}
+
+export async function sendPresentationEmail(params: {
+  to: string[];
+  subject: string;
+  html: string;
+  text: string;
+  attachSpreadsheet: boolean;
+}): Promise<SendMailResult> {
+  const setup = createGmailTransporter();
+  if (!setup) {
+    return {
+      sent: false,
+      error: "Serviço de envio de e-mail não configurado no servidor (GMAIL_USER / GMAIL_APP_PASSWORD).",
+    };
+  }
+
+  const attachments: { filename: string; path: string }[] = [];
+  if (params.attachSpreadsheet) {
+    const xlsxPath = path.resolve(
+      process.cwd(),
+      "public/downloads/acessos-happydog-homolog.xlsx"
+    );
+    if (fs.existsSync(xlsxPath)) {
+      attachments.push({
+        filename: "acessos-happydog-homolog.xlsx",
+        path: xlsxPath,
+      });
+    }
+  }
+
+  try {
+    await setup.transporter.sendMail({
+      from: setup.from,
+      to: params.to.join(", "),
+      subject: params.subject,
+      text: params.text,
+      html: params.html,
+      attachments,
+    });
+    return { sent: true };
+  } catch (err) {
+    console.error("Erro ao enviar e-mail de apresentação:", err);
     return {
       sent: false,
       error: "Falha ao conectar no serviço de envio de e-mail.",
