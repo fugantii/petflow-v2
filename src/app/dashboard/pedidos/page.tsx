@@ -5,10 +5,11 @@ import {
   type HotelOccupancyRange,
   type HotelOrderItem,
   type HotelTutorOption,
+  type NewBathDogOption,
   type ReplacementOrderItem,
 } from "@/components/orders/orders-client";
 import { requireAuthContext } from "@/lib/auth-context";
-import { getWeekdayFromDateString } from "@/lib/date";
+import { getSaoPauloTodayDateString, getWeekdayFromDateString } from "@/lib/date";
 import { canManageOperationsAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
@@ -38,8 +39,16 @@ export default async function PedidosPage({
   }
 
   const sp = await searchParams;
-  const [branch, rawHotels, rawBaths, rawReplacements, activeDogs, rawHotelTutors] =
-    await Promise.all([
+  const todaySP = getSaoPauloTodayDateString();
+  const [
+    branch,
+    rawHotels,
+    rawBaths,
+    rawReplacements,
+    activeDogs,
+    presentAttendances,
+    rawHotelTutors,
+  ] = await Promise.all([
       prisma.branch.findFirst({
         where: { id: ctx.branchId, tenantId: ctx.tenantId },
         select: {
@@ -109,7 +118,31 @@ export default async function PedidosPage({
           branchId: ctx.branchId,
           isActive: true,
         },
-        select: { id: true, fixedWeekdays: true },
+        select: {
+          id: true,
+          name: true,
+          breed: true,
+          size: true,
+          fixedWeekdays: true,
+          tutorLinks: {
+            include: {
+              tutor: {
+                select: { name: true, exemptFromServiceFees: true },
+              },
+            },
+            orderBy: [{ isPrimary: "desc" }],
+          },
+        },
+        orderBy: { name: "asc" },
+      }),
+      prisma.attendance.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          date: todaySP,
+          status: "PRESENT",
+        },
+        select: { dogId: true },
       }),
       prisma.tutor.findMany({
         where: {
@@ -289,6 +322,19 @@ export default async function PedidosPage({
               ? "banhos"
               : "hotel";
 
+  const presentDogIds = new Set(presentAttendances.map((a) => a.dogId));
+  const bathDogOptions: NewBathDogOption[] = activeDogs
+    .filter((d) => d.tutorLinks.length > 0)
+    .map((d) => ({
+      id: d.id,
+      name: d.name,
+      breed: d.breed,
+      size: d.size,
+      tutorName: d.tutorLinks[0].tutor.name,
+      exemptFromServiceFees: d.tutorLinks[0].tutor.exemptFromServiceFees,
+      isPresentToday: presentDogIds.has(d.id),
+    }));
+
   return (
     <OrdersClient
       initialTab={initialTab}
@@ -298,6 +344,8 @@ export default async function PedidosPage({
       replacementRequests={replacementRequests}
       hotelTutorOptions={hotelTutorOptions}
       activeHotelRanges={activeHotelRanges}
+      bathDogOptions={bathDogOptions}
+      canManageOrders={canManageOperationsAdmin(ctx)}
       defaultHotelDailyRate={Number(branch?.defaultHotelDailyRate ?? 140)}
       hotelExtraHourRate={branch?.hotelExtraHourRate ?? 25}
       hotelExtraHourToleranceMinutes={branch?.hotelExtraHourToleranceMinutes ?? 15}

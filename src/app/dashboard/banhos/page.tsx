@@ -40,50 +40,83 @@ export default async function BanhosPage({
   const selectedDate =
     sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : todaySP;
 
-  const [rawDogs, rawAppointments, pendingRequestsCount] = await Promise.all([
-    prisma.dog.findMany({
-      where: {
-        tenantId: ctx.tenantId,
-        branchId: ctx.branchId,
-        isActive: true,
-      },
-      include: {
-        tutorLinks: {
-          include: {
-            tutor: {
-              select: { name: true, exemptFromServiceFees: true },
+  const [rawDogs, presentAttendances, rawAppointments, upcomingRaw, pendingRequestsCount] =
+    await Promise.all([
+      prisma.dog.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          isActive: true,
+        },
+        include: {
+          tutorLinks: {
+            include: {
+              tutor: {
+                select: { name: true, exemptFromServiceFees: true },
+              },
             },
+            orderBy: [{ isPrimary: "desc" }],
           },
-          orderBy: [{ isPrimary: "desc" }],
         },
-      },
-      orderBy: { name: "asc" },
-    }),
-    prisma.bathAppointment.findMany({
-      where: {
-        tenantId: ctx.tenantId,
-        branchId: ctx.branchId,
-        scheduledDate: selectedDate,
-        status: { not: "REQUESTED" },
-      },
-      include: {
-        dog: {
-          select: { id: true, name: true, breed: true, photoUrl: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.attendance.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          date: todaySP,
+          status: "PRESENT",
         },
-        tutor: {
-          select: { name: true, exemptFromServiceFees: true },
+        select: { dogId: true },
+      }),
+      prisma.bathAppointment.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          scheduledDate: selectedDate,
+          status: { not: "REQUESTED" },
         },
-      },
-      orderBy: [{ scheduledTime: "asc" }, { id: "asc" }],
-    }),
-    prisma.bathAppointment.count({
-      where: {
-        tenantId: ctx.tenantId,
-        branchId: ctx.branchId,
-        status: "REQUESTED",
-      },
-    }),
-  ]);
+        include: {
+          dog: {
+            select: { id: true, name: true, breed: true, photoUrl: true },
+          },
+          tutor: {
+            select: { name: true, exemptFromServiceFees: true },
+          },
+        },
+        orderBy: [{ scheduledTime: "asc" }, { id: "asc" }],
+      }),
+      prisma.bathAppointment.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          scheduledDate: { gt: todaySP },
+          status: { in: ["SCHEDULED", "CALLED_TO_TV", "IN_PROGRESS"] },
+        },
+        select: { scheduledDate: true },
+        orderBy: [{ scheduledDate: "asc" }],
+      }),
+      prisma.bathAppointment.count({
+        where: {
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          status: "REQUESTED",
+        },
+      }),
+    ]);
+
+  const presentDogIds = new Set(presentAttendances.map((a) => a.dogId));
+
+  const upcomingCountMap = new Map<string, number>();
+  for (const row of upcomingRaw) {
+    upcomingCountMap.set(
+      row.scheduledDate,
+      (upcomingCountMap.get(row.scheduledDate) ?? 0) + 1
+    );
+  }
+  const upcomingDates = Array.from(upcomingCountMap.entries()).map(
+    ([date, count]) => ({ date, count })
+  );
 
   const dogs: BathDogOption[] = rawDogs
     .filter((d) => d.tutorLinks.length > 0)
@@ -91,8 +124,10 @@ export default async function BanhosPage({
       id: d.id,
       name: d.name,
       breed: d.breed,
+      size: d.size,
       tutorName: d.tutorLinks[0].tutor.name,
       exemptFromServiceFees: d.tutorLinks[0].tutor.exemptFromServiceFees,
+      isPresentToday: presentDogIds.has(d.id),
     }));
 
   const appointments: BathAppointmentItem[] = rawAppointments.map((a) => ({
@@ -117,6 +152,8 @@ export default async function BanhosPage({
   return (
     <BathsClient
       selectedDate={selectedDate}
+      todayDate={todaySP}
+      upcomingDates={upcomingDates}
       dogs={dogs}
       appointments={appointments}
       pendingRequestsCount={pendingRequestsCount}

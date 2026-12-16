@@ -120,6 +120,13 @@ export const BATH_SERVICE_OPTIONS = [
   "Hidratação",
 ] as const;
 
+export const BATH_SERVICE_DEFAULT_PRICES: Record<string, number> = {
+  "Banho Simples": 80,
+  "Banho + Tosa Higiênica": 100,
+  "Banho + Tosa Completa": 130,
+  "Hidratação": 60,
+};
+
 export const BATH_STATUS_LABELS: Record<string, string> = {
   REQUESTED: "Aguardando aprovação",
   SCHEDULED: "Agendado",

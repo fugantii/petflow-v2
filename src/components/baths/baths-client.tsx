@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Bath,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Dog as DogIcon,
@@ -15,7 +16,6 @@ import {
   Plus,
   ShieldCheck,
   Tv,
-  X,
   XCircle,
 } from "lucide-react";
 import type { BathStatus } from "@prisma/client";
@@ -23,19 +23,16 @@ import {
   callBathToTvAction,
   cancelBathAction,
   completeBathAction,
-  createBathAppointmentAction,
   startBathAction,
 } from "@/app/actions/bath-actions";
-import { BATH_SERVICE_OPTIONS, BATH_STATUS_LABELS } from "@/lib/constants";
-import { formatDateBR, formatTimeSP } from "@/lib/date";
+import {
+  NewBathAppointmentModal,
+  type NewBathDogOption,
+} from "@/components/bath/NewBathAppointmentModal";
+import { BATH_STATUS_LABELS } from "@/lib/constants";
+import { formatDateBR, formatShortDateBR, formatTimeSP } from "@/lib/date";
 
-export interface BathDogOption {
-  id: string;
-  name: string;
-  breed: string;
-  tutorName: string;
-  exemptFromServiceFees: boolean;
-}
+export type BathDogOption = NewBathDogOption;
 
 export interface BathAppointmentItem {
   id: string;
@@ -56,8 +53,15 @@ export interface BathAppointmentItem {
   completedAt: string | null;
 }
 
+interface UpcomingBathDateItem {
+  date: string;
+  count: number;
+}
+
 interface BathsClientProps {
   selectedDate: string;
+  todayDate: string;
+  upcomingDates: UpcomingBathDateItem[];
   dogs: BathDogOption[];
   appointments: BathAppointmentItem[];
   pendingRequestsCount: number;
@@ -82,6 +86,8 @@ function formatCurrencyBR(value: number): string {
 
 export function BathsClient({
   selectedDate,
+  todayDate,
+  upcomingDates,
   dogs,
   appointments,
   pendingRequestsCount,
@@ -95,17 +101,6 @@ export function BathsClient({
   } | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [dogId, setDogId] = useState(dogs[0]?.id ?? "");
-  const [scheduledDate, setScheduledDate] = useState(selectedDate);
-  const [scheduledTime, setScheduledTime] = useState("10:00");
-  const [serviceType, setServiceType] = useState<string>(BATH_SERVICE_OPTIONS[0]);
-  const [coatDetails, setCoatDetails] = useState("");
-  const [price, setPrice] = useState("80.00");
-
-  const selectedDog = useMemo(
-    () => dogs.find((d) => d.id === dogId) ?? null,
-    [dogs, dogId]
-  );
 
   const activeCount = useMemo(
     () =>
@@ -114,51 +109,6 @@ export function BathsClient({
       ).length,
     [appointments]
   );
-
-  function openNewModal() {
-    const firstDog = dogs[0] ?? null;
-    setDogId(firstDog?.id ?? "");
-    setScheduledDate(selectedDate);
-    setScheduledTime("10:00");
-    setServiceType(BATH_SERVICE_OPTIONS[0]);
-    setCoatDetails("");
-    setPrice(firstDog?.exemptFromServiceFees ? "0.00" : "80.00");
-    setIsModalOpen(true);
-  }
-
-  function handleDogChange(nextDogId: string) {
-    setDogId(nextDogId);
-    const dog = dogs.find((d) => d.id === nextDogId);
-    if (dog?.exemptFromServiceFees) {
-      setPrice("0.00");
-    } else if (price === "0.00") {
-      setPrice("80.00");
-    }
-  }
-
-  function handleCreateSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setFeedback(null);
-    startTransition(async () => {
-      const res = await createBathAppointmentAction({
-        dogId,
-        scheduledDate,
-        scheduledTime,
-        serviceType,
-        coatDetails,
-        price: selectedDog?.exemptFromServiceFees ? 0 : Number(price),
-      });
-      setFeedback({ type: res.ok ? "success" : "error", text: res.message });
-      if (res.ok) {
-        setIsModalOpen(false);
-        if (scheduledDate !== selectedDate) {
-          router.push(`/dashboard/banhos?date=${scheduledDate}`);
-        } else {
-          router.refresh();
-        }
-      }
-    });
-  }
 
   function runAction(fn: () => Promise<{ ok: boolean; message: string }>) {
     setFeedback(null);
@@ -184,6 +134,16 @@ export function BathsClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {selectedDate !== todayDate ? (
+            <button
+              type="button"
+              onClick={() => router.push(`/dashboard/banhos?date=${todayDate}`)}
+              className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs font-semibold text-[#7C4A21] hover:bg-[#FAF6F0] sm:text-sm"
+            >
+              Hoje
+            </button>
+          ) : null}
+
           <input
             type="date"
             value={selectedDate}
@@ -203,17 +163,48 @@ export function BathsClient({
             Abrir Modo TV
           </Link>
 
-          <button
-            type="button"
-            onClick={openNewModal}
-            disabled={dogs.length === 0}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#653B19] disabled:opacity-50 sm:text-sm"
-          >
-            <Plus className="h-4 w-4" />
-            + Agendar Banho
-          </button>
+          {canManageOrders ? (
+            <button
+              type="button"
+              onClick={() => {
+                setFeedback(null);
+                setIsModalOpen(true);
+              }}
+              disabled={dogs.length === 0}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#653B19] disabled:opacity-50 sm:text-sm"
+            >
+              <Plus className="h-4 w-4" />
+              Agendar Banho
+            </button>
+          ) : null}
         </div>
       </div>
+
+      {upcomingDates.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#E6D9C8] bg-white px-4 py-2.5 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#6D4C41]">
+            <CalendarDays className="h-3.5 w-3.5 text-[#7C4A21]" />
+            Próximos agendamentos:
+          </span>
+          {upcomingDates.map((item) => {
+            const isCurrent = item.date === selectedDate;
+            return (
+              <button
+                key={item.date}
+                type="button"
+                onClick={() => router.push(`/dashboard/banhos?date=${item.date}`)}
+                className={`cursor-pointer rounded-full border px-2.5 py-1 font-semibold transition ${
+                  isCurrent
+                    ? "border-[#7C4A21] bg-[#7C4A21] text-white"
+                    : "border-[#E6D9C8] bg-[#FAF6F0] text-[#3E2723] hover:border-[#7C4A21]"
+                }`}
+              >
+                {formatShortDateBR(item.date)} ({item.count})
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       {canManageOrders && pendingRequestsCount > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-950">
@@ -411,142 +402,19 @@ export function BathsClient({
       )}
 
       {/* Modal Agendar Banho */}
-      {isModalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-[#E6D9C8] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#EFE6DA] pb-3">
-              <h3 className="flex items-center gap-2 text-lg font-bold text-[#3E2723]">
-                <Bath className="h-5 w-5 text-[#7C4A21]" />
-                Agendar Banho
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="cursor-pointer rounded-lg p-1.5 text-[#6D4C41] hover:bg-[#FAF6F0]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateSubmit} className="mt-4 space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                  Cão *
-                </label>
-                <select
-                  required
-                  value={dogId}
-                  onChange={(e) => handleDogChange(e.target.value)}
-                  className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-                >
-                  {dogs.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.breed}) — Tutor: {d.tutorName}
-                    </option>
-                  ))}
-                </select>
-                {selectedDog?.exemptFromServiceFees ? (
-                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#E6D9C8] bg-[#FFF8E6] px-2.5 py-1 text-xs font-semibold text-[#8A5A00]">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Isento (Sócio/Equipe — R$ 0,00)
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                    Data *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={scheduledDate}
-                    onChange={(e) => setScheduledDate(e.target.value)}
-                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                    Horário *
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={scheduledTime}
-                    onChange={(e) => setScheduledTime(e.target.value)}
-                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                    Serviço *
-                  </label>
-                  <select
-                    required
-                    value={serviceType}
-                    onChange={(e) => setServiceType(e.target.value)}
-                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-                  >
-                    {BATH_SERVICE_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                    Valor (R$) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    disabled={Boolean(selectedDog?.exemptFromServiceFees)}
-                    value={selectedDog?.exemptFromServiceFees ? "0.00" : price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723] disabled:opacity-60"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                  Detalhes da Pelagem / Observações
-                </label>
-                <textarea
-                  rows={2}
-                  value={coatDetails}
-                  onChange={(e) => setCoatDetails(e.target.value)}
-                  placeholder="Ex.: nós atrás das orelhas, shampoo hipoalergênico, secar com difusor..."
-                  className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-[#EFE6DA] pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-4 py-2 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="cursor-pointer rounded-xl bg-[#7C4A21] px-5 py-2 text-xs font-semibold text-white hover:bg-[#653B19] disabled:opacity-50"
-                >
-                  {isPending ? "Salvando..." : "Confirmar Agendamento"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {canManageOrders ? (
+        <NewBathAppointmentModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          dogs={dogs}
+          defaultDate={selectedDate}
+          onSuccess={({ message, scheduledDate }) => {
+            setFeedback({ type: "success", text: message });
+            if (scheduledDate !== selectedDate) {
+              router.push(`/dashboard/banhos?date=${scheduledDate}`);
+            }
+          }}
+        />
       ) : null}
     </div>
   );

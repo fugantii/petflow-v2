@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   Bath,
   BedDouble,
   Calendar,
@@ -25,6 +26,10 @@ import {
   rejectHotelReservationAction,
 } from "@/app/actions/order-actions";
 import {
+  NewBathAppointmentModal,
+  type NewBathDogOption,
+} from "@/components/bath/NewBathAppointmentModal";
+import {
   NewHotelReservationModal,
   type HotelOccupancyRange,
   type HotelTutorOption,
@@ -43,7 +48,7 @@ import {
   formatHotelStaySummaryLabel,
 } from "@/lib/hotel-pricing";
 
-export type { HotelOccupancyRange, HotelTutorOption };
+export type { HotelOccupancyRange, HotelTutorOption, NewBathDogOption };
 
 export interface HotelOrderItem {
   id: string;
@@ -108,6 +113,8 @@ interface OrdersClientProps {
   replacementRequests?: ReplacementOrderItem[];
   hotelTutorOptions?: HotelTutorOption[];
   activeHotelRanges?: HotelOccupancyRange[];
+  bathDogOptions?: NewBathDogOption[];
+  canManageOrders?: boolean;
   defaultHotelDailyRate?: number;
   hotelExtraHourRate?: number;
   hotelExtraHourToleranceMinutes?: number;
@@ -137,6 +144,8 @@ export function OrdersClient({
   replacementRequests = [],
   hotelTutorOptions = [],
   activeHotelRanges = [],
+  bathDogOptions = [],
+  canManageOrders = true,
   defaultHotelDailyRate = 140,
   hotelExtraHourRate = 25,
   hotelExtraHourToleranceMinutes = 15,
@@ -150,6 +159,7 @@ export function OrdersClient({
   const [showNewHotelModal, setShowNewHotelModal] = useState(
     initialOpenNewHotelModal
   );
+  const [showNewBathModal, setShowNewBathModal] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [rejectingReplacementId, setRejectingReplacementId] = useState<
     string | null
@@ -697,6 +707,39 @@ export function OrdersClient({
         </section>
       ) : tab === "banhos" ? (
         <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6D9C8] bg-white px-5 py-4">
+            <div>
+              <h3 className="text-base font-bold text-[#3E2723]">
+                Solicitações de Banho
+              </h3>
+              <p className="text-xs text-[#6D4C41]">
+                Aprove pedidos do Portal do Tutor ou agende diretamente na fila do dia.{" "}
+                <Link
+                  href="/dashboard/banhos"
+                  className="inline-flex items-center gap-1 font-semibold text-[#7C4A21] underline-offset-2 hover:underline"
+                >
+                  Ver agenda completa de banhos
+                  <ArrowRight className="h-3 w-3" />
+                </Link>
+              </p>
+            </div>
+
+            {canManageOrders ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedback(null);
+                  setShowNewBathModal(true);
+                }}
+                disabled={bathDogOptions.length === 0}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#653B19] disabled:opacity-50 sm:text-sm"
+              >
+                <Plus className="h-4 w-4" />
+                Agendar Banho
+              </button>
+            ) : null}
+          </div>
+
           {bathRequests.length === 0 ? (
             <div className="rounded-2xl border border-[#E6D9C8] bg-white p-10 text-center">
               <Bath className="mx-auto h-10 w-10 text-[#8D6E63]" />
@@ -978,6 +1021,17 @@ export function OrdersClient({
         hotelExtraHourToleranceMinutes={hotelExtraHourToleranceMinutes}
         maxHotelCapacity={maxHotelCapacity}
       />
+
+      {canManageOrders ? (
+        <NewBathAppointmentModal
+          isOpen={showNewBathModal}
+          onClose={() => setShowNewBathModal(false)}
+          dogs={bathDogOptions}
+          onSuccess={({ message }) => {
+            setFeedback({ type: "success", text: message });
+          }}
+        />
+      ) : null}
     </div>
   );
 }
