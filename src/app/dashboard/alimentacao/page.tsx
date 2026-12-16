@@ -6,11 +6,13 @@ import {
 import { requireAuthContext } from "@/lib/auth-context";
 import { canAccessCareTabs, type MealSlotKey } from "@/lib/constants";
 import {
+  formatTimeSP,
   getSaoPauloCurrentTimeString,
   getSaoPauloTodayDateString,
   normalizeTimeHHMM,
 } from "@/lib/date";
 import {
+  getCheckedOutAttendancesForToday,
   getEffectiveMealStatusForToday,
   getPresentAttendancesForToday,
 } from "@/lib/diary-helpers";
@@ -73,7 +75,7 @@ export default async function AlimentacaoPage({
   const todaySP = getSaoPauloTodayDateString();
   const currentTimeSP = getSaoPauloCurrentTimeString();
 
-  const [branch, rows] = await Promise.all([
+  const [branch, presentRows, checkedOutRows] = await Promise.all([
     prisma.branch.findFirst({
       where: { id: ctx.branchId, tenantId: ctx.tenantId },
       select: {
@@ -84,6 +86,7 @@ export default async function AlimentacaoPage({
       },
     }),
     getPresentAttendancesForToday(ctx.tenantId, ctx.branchId, todaySP),
+    getCheckedOutAttendancesForToday(ctx.tenantId, ctx.branchId, todaySP),
   ]);
 
   const mealTimes = {
@@ -99,6 +102,7 @@ export default async function AlimentacaoPage({
       ? sp.refeicao
       : resolveClosestMeal(currentTimeSP, mealTimes);
 
+  const rows = [...presentRows, ...checkedOutRows];
   const dogs: FeedingDogItem[] = rows.map((row) => ({
     attendanceId: row.id,
     dogId: row.dogId,
@@ -109,6 +113,8 @@ export default async function AlimentacaoPage({
     allergies: row.dog.allergies,
     tutorName: row.dog.tutorLinks[0]?.tutor.name ?? "",
     modality: row.modality,
+    attendanceStatus: row.status === "CHECKED_OUT" ? "CHECKED_OUT" : "PRESENT",
+    checkOutTime: row.checkOutAt ? formatTimeSP(row.checkOutAt) : null,
     breakfastEnabled: row.breakfastEnabled,
     lunchEnabled: row.lunchEnabled,
     dinnerEnabled: row.dinnerEnabled,

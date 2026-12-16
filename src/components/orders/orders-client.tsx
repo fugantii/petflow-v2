@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bath,
@@ -81,6 +81,10 @@ export function OrdersClient({
   const router = useRouter();
   const [tab, setTab] = useState<"hotel" | "banhos">(initialTab);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -125,6 +129,16 @@ export function OrdersClient({
       const res = await fn();
       setFeedback({ type: res.ok ? "success" : "error", text: res.message });
       if (res.ok) {
+        const nextCount = Math.max(
+          0,
+          pendingHotelCount + bathRequests.length - 1
+        );
+        window.dispatchEvent(
+          new CustomEvent("petflow:pending-orders", {
+            detail: { count: nextCount },
+          })
+        );
+        window.dispatchEvent(new Event("petflow-alerts-refresh"));
         router.refresh();
       }
     });

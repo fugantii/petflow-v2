@@ -59,6 +59,10 @@ export async function GET() {
     rawPickupNotices,
     unreadTutorMessagesCount,
     latestUnreadTutorRow,
+    pendingHotelCount,
+    pendingBathCount,
+    latestPendingBathRow,
+    latestPendingHotelRow,
   ] = await Promise.all([
     prisma.branch.findFirst({
       where: { id: ctx.branchId, tenantId: ctx.tenantId },
@@ -130,6 +134,57 @@ export async function GET() {
             tutor: { select: { name: true } },
           },
           orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve(null),
+    canManageOpsAdmin
+      ? prisma.hotelReservation.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+        })
+      : Promise.resolve(0),
+    canManageOpsAdmin
+      ? prisma.bathAppointment.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "REQUESTED",
+          },
+        })
+      : Promise.resolve(0),
+    canManageOpsAdmin
+      ? prisma.bathAppointment.findFirst({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "REQUESTED",
+          },
+          select: {
+            id: true,
+            scheduledDate: true,
+            serviceType: true,
+            dog: { select: { name: true } },
+            tutor: { select: { name: true } },
+          },
+          orderBy: { id: "desc" },
+        })
+      : Promise.resolve(null),
+    canManageOpsAdmin
+      ? prisma.hotelReservation.findFirst({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+          select: {
+            id: true,
+            checkInDate: true,
+            dog: { select: { name: true } },
+            tutor: { select: { name: true } },
+          },
+          orderBy: { id: "desc" },
         })
       : Promise.resolve(null),
   ]);
@@ -255,6 +310,29 @@ export async function GET() {
     })
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
+  const pendingOrdersCount = pendingHotelCount + pendingBathCount;
+
+  const latestPendingBathRequest =
+    canManageOpsAdmin && latestPendingBathRow
+      ? {
+          id: latestPendingBathRow.id,
+          dogName: latestPendingBathRow.dog.name,
+          tutorName: latestPendingBathRow.tutor.name,
+          serviceName: latestPendingBathRow.serviceType,
+          scheduledDate: latestPendingBathRow.scheduledDate,
+        }
+      : null;
+
+  const latestPendingHotelReservation =
+    canManageOpsAdmin && latestPendingHotelRow
+      ? {
+          id: latestPendingHotelRow.id,
+          dogName: latestPendingHotelRow.dog.name,
+          tutorName: latestPendingHotelRow.tutor.name,
+          checkInDate: latestPendingHotelRow.checkInDate.toISOString(),
+        }
+      : null;
+
   return NextResponse.json({
     branchId: branch.id,
     branchName: branch.name,
@@ -275,6 +353,11 @@ export async function GET() {
     activePickupNotices,
     unreadTutorMessagesCount,
     latestUnreadTutorMessage,
+    pendingHotelCount,
+    pendingBathCount,
+    pendingOrdersCount,
+    latestPendingBathRequest,
+    latestPendingHotelReservation,
   });
   } catch (err) {
     console.error("Erro ao consultar alertas operacionais:", err);

@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   AlertOctagon,
   ArrowRight,
+  Bath,
+  BedDouble,
   BellRing,
   Car,
   ChevronDown,
@@ -16,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { MealSlotKey } from "@/lib/constants";
-import { formatTimeSP } from "@/lib/date";
+import { formatShortDateBR, formatTimeSP } from "@/lib/date";
 
 interface DueMedicationAlert {
   id: string;
@@ -64,6 +66,21 @@ interface ActivePickupNoticeAlert {
   arrivedSource: string | null;
 }
 
+interface LatestPendingBathRequest {
+  id: string;
+  dogName: string;
+  tutorName: string;
+  serviceName: string;
+  scheduledDate: string;
+}
+
+interface LatestPendingHotelReservation {
+  id: string;
+  dogName: string;
+  tutorName: string;
+  checkInDate: string;
+}
+
 interface OperationsAlertsPayload {
   branchId: string;
   branchName: string;
@@ -84,6 +101,11 @@ interface OperationsAlertsPayload {
   activePickupNotices?: ActivePickupNoticeAlert[];
   unreadTutorMessagesCount?: number;
   latestUnreadTutorMessage?: UnreadTutorMessageSummary | null;
+  pendingHotelCount?: number;
+  pendingBathCount?: number;
+  pendingOrdersCount?: number;
+  latestPendingBathRequest?: LatestPendingBathRequest | null;
+  latestPendingHotelReservation?: LatestPendingHotelReservation | null;
 }
 
 const POLL_INTERVAL_MS = 45_000;
@@ -92,6 +114,7 @@ let lastAlertFetchAt = 0;
 let lastAlertBranchId: string | null = null;
 const SILENCED_STORAGE_KEY = "petflow_silenced_operational_alerts_v1";
 const PICKUP_ARRIVED_SEEN_KEY = "petflow_pickup_arrived_seen_v1";
+const ORDER_REQUESTS_SEEN_KEY = "petflow_order_requests_seen_v1";
 
 function loadSessionKeySet(storageKey: string): Set<string> {
   if (typeof window === "undefined") return new Set();
@@ -178,6 +201,10 @@ export function MedicationAndMealAlertMonitor({
   const [isPickupPopoverOpen, setIsPickupPopoverOpen] = useState(false);
   const [arrivedToast, setArrivedToast] =
     useState<ActivePickupNoticeAlert | null>(null);
+  const [bathRequestToast, setBathRequestToast] =
+    useState<LatestPendingBathRequest | null>(null);
+  const [hotelRequestToast, setHotelRequestToast] =
+    useState<LatestPendingHotelReservation | null>(null);
   const lastSoundKeyRef = useRef<string | null>(null);
   const lastMessageSoundIdRef = useRef<string | null>(null);
 
@@ -220,6 +247,13 @@ export function MedicationAndMealAlertMonitor({
         window.dispatchEvent(
           new CustomEvent("petflow:unread-messages", {
             detail: { count: body.unreadTutorMessagesCount },
+          })
+        );
+      }
+      if (typeof body.pendingOrdersCount === "number") {
+        window.dispatchEvent(
+          new CustomEvent("petflow:pending-orders", {
+            detail: { count: body.pendingOrdersCount },
           })
         );
       }
@@ -416,6 +450,45 @@ export function MedicationAndMealAlertMonitor({
     playSoftNotificationTone();
   }, [data?.activePickupNotices, pathname]);
 
+  // Dispara toast elegante no canto superior direito para nova solicitação de banho ou hotel
+  useEffect(() => {
+    if (!data?.roles.canManageOpsAdmin || pathname.startsWith("/dashboard/tv")) {
+      return;
+    }
+
+    const seenSet = loadSessionKeySet(ORDER_REQUESTS_SEEN_KEY);
+    let updated = false;
+    let shouldPlayTone = false;
+
+    const latestBath = data.latestPendingBathRequest;
+    if (latestBath && !seenSet.has(`bath_req:${latestBath.id}`)) {
+      seenSet.add(`bath_req:${latestBath.id}`);
+      updated = true;
+      shouldPlayTone = true;
+      setBathRequestToast(latestBath);
+    }
+
+    const latestHotel = data.latestPendingHotelReservation;
+    if (latestHotel && !seenSet.has(`hotel_req:${latestHotel.id}`)) {
+      seenSet.add(`hotel_req:${latestHotel.id}`);
+      updated = true;
+      shouldPlayTone = true;
+      setHotelRequestToast(latestHotel);
+    }
+
+    if (updated) {
+      persistSessionKeySet(ORDER_REQUESTS_SEEN_KEY, seenSet);
+    }
+    if (shouldPlayTone) {
+      playSoftNotificationTone();
+    }
+  }, [
+    data?.roles.canManageOpsAdmin,
+    data?.latestPendingBathRequest,
+    data?.latestPendingHotelReservation,
+    pathname,
+  ]);
+
   useEffect(() => {
     if (!arrivedToast) return;
     const timer = window.setTimeout(() => {
@@ -583,66 +656,170 @@ export function MedicationAndMealAlertMonitor({
       </div>
     ) : null;
 
-  const messageToastElement = unreadMessageToast ? (
-    <div className="fixed top-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-sm rounded-2xl border border-[#7C4A21]/30 bg-[#FFFFFF] p-4 shadow-xl print:hidden">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
-            <MessageSquare className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <p className="truncate text-sm font-semibold text-[#3E2723]">
-                Nova mensagem de {unreadMessageToast.latest.tutorName}
-              </p>
-              {unreadMessageToast.count > 1 ? (
-                <span className="shrink-0 rounded-full bg-[#7C4A21] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-                  +{unreadMessageToast.count - 1}
-                </span>
-              ) : null}
+  const topRightToastsElement =
+    unreadMessageToast || bathRequestToast || hotelRequestToast ? (
+      <div className="fixed top-4 right-4 z-40 flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2.5 print:hidden">
+        {bathRequestToast ? (
+          <div className="rounded-2xl border border-[#7C4A21]/30 bg-[#FFFFFF] p-4 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+                  <Bath className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[#3E2723]">
+                    Nova solicitação de banho
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-[#6D4C41]">
+                    {bathRequestToast.dogName} ({bathRequestToast.tutorName}) —{" "}
+                    {bathRequestToast.serviceName} para{" "}
+                    {formatShortDateBR(bathRequestToast.scheduledDate)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBathRequestToast(null)}
+                aria-label="Fechar notificação de banho"
+                className="cursor-pointer rounded-lg p-1 text-[#6D4C41] hover:bg-[#FAF6F0]"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <p className="mt-0.5 line-clamp-2 text-xs text-[#6D4C41]">
-              {unreadMessageToast.latest.preview}
-            </p>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBathRequestToast(null)}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBathRequestToast(null);
+                  router.push("/dashboard/pedidos?tab=banhos");
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
+              >
+                Aprovar em Pedidos
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => silenceKeys([`msg:${unreadMessageToast.latest.id}`])}
-          aria-label="Fechar notificação"
-          className="cursor-pointer rounded-lg p-1 text-[#6D4C41] hover:bg-[#FAF6F0]"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        ) : null}
+
+        {hotelRequestToast ? (
+          <div className="rounded-2xl border border-[#7C4A21]/30 bg-[#FFFFFF] p-4 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+                  <BedDouble className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[#3E2723]">
+                    Nova reserva de hotel
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-[#6D4C41]">
+                    {hotelRequestToast.dogName} ({hotelRequestToast.tutorName}) — Check-in para{" "}
+                    {formatShortDateBR(hotelRequestToast.checkInDate)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHotelRequestToast(null)}
+                aria-label="Fechar notificação de hotel"
+                className="cursor-pointer rounded-lg p-1 text-[#6D4C41] hover:bg-[#FAF6F0]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setHotelRequestToast(null)}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHotelRequestToast(null);
+                  router.push("/dashboard/pedidos?tab=hotel");
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
+              >
+                Aprovar em Pedidos
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {unreadMessageToast ? (
+          <div className="rounded-2xl border border-[#7C4A21]/30 bg-[#FFFFFF] p-4 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+                  <MessageSquare className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-sm font-semibold text-[#3E2723]">
+                      Nova mensagem de {unreadMessageToast.latest.tutorName}
+                    </p>
+                    {unreadMessageToast.count > 1 ? (
+                      <span className="shrink-0 rounded-full bg-[#7C4A21] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                        +{unreadMessageToast.count - 1}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-[#6D4C41]">
+                    {unreadMessageToast.latest.preview}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => silenceKeys([`msg:${unreadMessageToast.latest.id}`])}
+                aria-label="Fechar notificação"
+                className="cursor-pointer rounded-lg p-1 text-[#6D4C41] hover:bg-[#FAF6F0]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => silenceKeys([`msg:${unreadMessageToast.latest.id}`])}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetTutorId = unreadMessageToast.latest.tutorId;
+                  silenceKeys([`msg:${unreadMessageToast.latest.id}`]);
+                  router.push(`/dashboard/mensagens?tutorId=${targetTutorId}`);
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
+              >
+                Abrir Conversa
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
-      <div className="mt-3 flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => silenceKeys([`msg:${unreadMessageToast.latest.id}`])}
-          className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
-        >
-          Fechar
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            const targetTutorId = unreadMessageToast.latest.tutorId;
-            silenceKeys([`msg:${unreadMessageToast.latest.id}`]);
-            router.push(`/dashboard/mensagens?tutorId=${targetTutorId}`);
-          }}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
-        >
-          Abrir Conversa
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </div>
-    </div>
-  ) : null;
+    ) : null;
 
   if (!activeAlert) {
     return (
       <>
-        {messageToastElement}
+        {topRightToastsElement}
         {arrivedToastElement}
         {pickupPillElement}
       </>

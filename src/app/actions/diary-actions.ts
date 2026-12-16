@@ -80,7 +80,7 @@ export async function saveDiaryEntryAction(
       id: data.attendanceId,
       tenantId: ctx.tenantId,
       branchId: ctx.branchId,
-      status: "PRESENT",
+      status: { in: ["PRESENT", "CHECKED_OUT"] },
     },
     select: {
       id: true,
@@ -179,7 +179,7 @@ export async function updateMealStatusAction(
       id: attendanceId,
       tenantId: ctx.tenantId,
       branchId: ctx.branchId,
-      status: "PRESENT",
+      status: { in: ["PRESENT", "CHECKED_OUT"] },
     },
     select: {
       id: true,
@@ -190,7 +190,10 @@ export async function updateMealStatusAction(
   });
 
   if (!attendance) {
-    return { ok: false, message: "Cão presente não encontrado nesta filial." };
+    return {
+      ok: false,
+      message: "Registro de presença não encontrado nesta filial.",
+    };
   }
 
   const isEnabled =

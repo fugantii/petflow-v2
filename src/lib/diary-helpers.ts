@@ -1,4 +1,4 @@
-import { toSaoPauloDateString } from "@/lib/date";
+import { getSaoPauloDayBounds, toSaoPauloDateString } from "@/lib/date";
 import type { MealSlotKey } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 
@@ -97,5 +97,37 @@ export async function getPresentAttendancesForToday(
       },
     },
     orderBy: [{ checkInAt: "asc" }, { id: "asc" }],
+  });
+}
+
+export async function getCheckedOutAttendancesForToday(
+  tenantId: string,
+  branchId: string,
+  todaySP: string
+) {
+  const { startOfDay, endOfDay } = getSaoPauloDayBounds(todaySP);
+  return prisma.attendance.findMany({
+    where: {
+      tenantId,
+      branchId,
+      status: "CHECKED_OUT",
+      OR: [
+        { date: todaySP },
+        { checkOutAt: { gte: startOfDay, lte: endOfDay } },
+      ],
+    },
+    include: {
+      dog: {
+        include: {
+          tutorLinks: {
+            include: {
+              tutor: { select: { name: true, phone: true } },
+            },
+            orderBy: [{ isPrimary: "desc" }],
+          },
+        },
+      },
+    },
+    orderBy: [{ checkOutAt: "desc" }, { id: "desc" }],
   });
 }

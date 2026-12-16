@@ -5,6 +5,7 @@ import {
   Dog,
   FileSignature,
   Hotel,
+  Inbox,
   MessageSquare,
   Syringe,
   Wallet,
@@ -68,6 +69,8 @@ export default async function DashboardPage() {
     paidExpensesAgg,
     paidPayrollAgg,
     unreadTutorMessagesCount,
+    pendingHotelCount,
+    pendingBathCount,
   ] = await Promise.all([
     prisma.attendance.count({
       where: {
@@ -161,7 +164,31 @@ export default async function DashboardPage() {
           },
         })
       : Promise.resolve(0),
+    canManage
+      ? prisma.hotelReservation.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+        })
+      : Promise.resolve(0),
+    canManage
+      ? prisma.bathAppointment.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "REQUESTED",
+          },
+        })
+      : Promise.resolve(0),
   ]);
+
+  const pendingOrdersCount = pendingHotelCount + pendingBathCount;
+  const pendingOrdersHref =
+    pendingHotelCount === 0 && pendingBathCount > 0
+      ? "/dashboard/pedidos?tab=banhos"
+      : "/dashboard/pedidos?tab=hotel";
 
   const monthRevenue = Number(paidLedgersAgg._sum.amount ?? 0);
   const monthOutflows =
@@ -213,6 +240,29 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {canManage && pendingOrdersCount > 0 ? (
+        <Link
+          href={pendingOrdersHref}
+          className="inline-flex flex-wrap items-center gap-2 rounded-full border border-amber-300 bg-amber-50/90 px-4 py-2 text-xs font-semibold text-[#3E2723] shadow-2xs transition hover:border-[#7C4A21] hover:bg-[#FAF6F0]"
+        >
+          <Inbox className="h-3.5 w-3.5 text-[#7C4A21]" />
+          <span>
+            {pendingOrdersCount}{" "}
+            {pendingOrdersCount === 1
+              ? "pedido pendente de aprovação"
+              : "pedidos pendentes de aprovação"}
+            {pendingBathCount > 0 && pendingHotelCount > 0
+              ? ` (${pendingHotelCount} hotel, ${pendingBathCount} banho)`
+              : pendingBathCount > 0
+                ? " (Banho)"
+                : " (Hotel)"}
+          </span>
+          <span className="rounded-full bg-[#7C4A21] px-2.5 py-0.5 text-[11px] font-bold text-white">
+            Ver em Pedidos
+          </span>
+        </Link>
+      ) : null}
+
       {canManage && unreadTutorMessagesCount > 0 ? (
         <Link
           href="/dashboard/mensagens"

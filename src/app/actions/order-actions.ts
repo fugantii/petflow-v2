@@ -64,6 +64,7 @@ export async function approveHotelReservationAction(
 
   revalidatePath("/dashboard/pedidos");
   revalidatePath("/dashboard/presenca");
+  revalidatePath("/dashboard");
   revalidatePath("/dashboard", "layout");
   revalidatePath("/tutor");
 
@@ -99,6 +100,7 @@ export async function rejectHotelReservationAction(
 
   revalidatePath("/dashboard/pedidos");
   revalidatePath("/dashboard/presenca");
+  revalidatePath("/dashboard");
   revalidatePath("/dashboard", "layout");
   revalidatePath("/tutor");
 
@@ -164,6 +166,7 @@ export async function approveBathRequestAction(
 
   revalidatePath("/dashboard/pedidos");
   revalidatePath("/dashboard/banhos");
+  revalidatePath("/dashboard");
   revalidatePath("/dashboard", "layout");
   revalidatePath("/tutor");
 
@@ -199,6 +202,7 @@ export async function rejectBathRequestAction(
 
   revalidatePath("/dashboard/pedidos");
   revalidatePath("/dashboard/banhos");
+  revalidatePath("/dashboard");
   revalidatePath("/dashboard", "layout");
   revalidatePath("/tutor");
 

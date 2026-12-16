@@ -34,9 +34,6 @@ export default async function PedidosPage({
   }
 
   const sp = await searchParams;
-  const initialTab: "hotel" | "banhos" =
-    sp.tab === "banhos" ? "banhos" : "hotel";
-
   const [rawHotels, rawBaths] = await Promise.all([
     prisma.hotelReservation.findMany({
       where: {
@@ -119,6 +116,18 @@ export default async function PedidosPage({
     coatDetails: b.coatDetails,
     price: Number(b.price),
   }));
+
+  const pendingHotelCount = rawHotels.filter(
+    (r) => r.status === "PENDING"
+  ).length;
+  const initialTab: "hotel" | "banhos" =
+    sp.tab === "banhos"
+      ? "banhos"
+      : sp.tab === "hotel"
+        ? "hotel"
+        : pendingHotelCount === 0 && rawBaths.length > 0
+          ? "banhos"
+          : "hotel";
 
   return (
     <OrdersClient

@@ -94,13 +94,21 @@ export function DashboardNav({
   const pathname = usePathname();
   const initialUnreadMessages =
     items.find((i) => i.iconKey === "messages")?.badgeCount ?? 0;
+  const initialPendingOrders =
+    items.find((i) => i.iconKey === "orders")?.badgeCount ?? 0;
   const [liveUnreadMessages, setLiveUnreadMessages] = useState<number>(
     initialUnreadMessages
   );
+  const [livePendingOrders, setLivePendingOrders] =
+    useState<number>(initialPendingOrders);
 
   useEffect(() => {
     setLiveUnreadMessages(initialUnreadMessages);
   }, [initialUnreadMessages]);
+
+  useEffect(() => {
+    setLivePendingOrders(initialPendingOrders);
+  }, [initialPendingOrders]);
 
   useEffect(() => {
     const handleUnreadUpdate = (event: Event) => {
@@ -109,11 +117,25 @@ export function DashboardNav({
         setLiveUnreadMessages(Math.max(0, custom.detail.count));
       }
     };
+    const handlePendingOrdersUpdate = (event: Event) => {
+      const custom = event as CustomEvent<{ count?: number }>;
+      if (typeof custom.detail?.count === "number") {
+        setLivePendingOrders(Math.max(0, custom.detail.count));
+      }
+    };
     window.addEventListener("petflow:unread-messages", handleUnreadUpdate);
+    window.addEventListener(
+      "petflow:pending-orders",
+      handlePendingOrdersUpdate
+    );
     return () => {
       window.removeEventListener(
         "petflow:unread-messages",
         handleUnreadUpdate
+      );
+      window.removeEventListener(
+        "petflow:pending-orders",
+        handlePendingOrdersUpdate
       );
     };
   }, []);
@@ -130,7 +152,9 @@ export function DashboardNav({
           const badgeCount =
             item.iconKey === "messages" && item.badgeCount !== undefined
               ? liveUnreadMessages
-              : item.badgeCount;
+              : item.iconKey === "orders" && item.badgeCount !== undefined
+                ? livePendingOrders
+                : item.badgeCount;
 
           return (
             <Link
@@ -173,7 +197,9 @@ export function DashboardNav({
         const badgeCount =
           item.iconKey === "messages" && item.badgeCount !== undefined
             ? liveUnreadMessages
-            : item.badgeCount;
+            : item.iconKey === "orders" && item.badgeCount !== undefined
+              ? livePendingOrders
+              : item.badgeCount;
 
         return (
           <Link

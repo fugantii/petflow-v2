@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Clock,
   Dog as DogIcon,
+  LogOut,
   Save,
   Search,
   Sparkles,
@@ -40,6 +41,8 @@ export interface DiaryDogEntry {
   allergies: string | null;
   tutorName: string;
   modality: AttendanceModality;
+  attendanceStatus: "PRESENT" | "CHECKED_OUT";
+  checkOutTime: string | null;
   date: string;
   breakfastEnabled: boolean;
   lunchEnabled: boolean;
@@ -278,6 +281,14 @@ export function DiaryClient({
     }
   }
 
+  const presentFiltered = useMemo(
+    () => filteredEntries.filter((e) => e.attendanceStatus === "PRESENT"),
+    [filteredEntries]
+  );
+  const checkedOutFiltered = useMemo(
+    () => filteredEntries.filter((e) => e.attendanceStatus === "CHECKED_OUT"),
+    [filteredEntries]
+  );
   const progressPct =
     counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
 
@@ -380,9 +391,36 @@ export function DiaryClient({
           Nenhum cão encontrado neste filtro.
         </div>
       ) : (
-        <div className="grid gap-5">
-          {filteredEntries.map((entry) => {
-            const complete = isEntryComplete(entry);
+        <div className="space-y-8">
+          {presentFiltered.length > 0 ? (
+            <div className="grid gap-5">
+              {presentFiltered.map((entry) => renderEntryCard(entry))}
+            </div>
+          ) : null}
+
+          {checkedOutFiltered.length > 0 ? (
+            <section className="space-y-4 rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0]/80 p-5">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-semibold text-[#3E2723]">
+                  <LogOut className="h-4 w-4 text-[#7C4A21]" />
+                  Já saíram hoje — Registro Posterior ({checkedOutFiltered.length})
+                </h3>
+                <p className="mt-0.5 text-xs italic text-[#6D4C41]">
+                  Disponível para completar ou ajustar o Diário do Cão após o check-out.
+                </p>
+              </div>
+              <div className="grid gap-5">
+                {checkedOutFiltered.map((entry) => renderEntryCard(entry))}
+              </div>
+            </section>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+
+  function renderEntryCard(entry: DiaryDogEntry) {
+    const complete = isEntryComplete(entry);
             const activeMeals: {
               key: MealSlotKey;
               label: string;
@@ -453,6 +491,12 @@ export function DiaryClient({
                               entry.modality}
                           </span>
                         )}
+                        {entry.attendanceStatus === "CHECKED_OUT" ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#DFD2C0] bg-[#FAF6F0] px-2.5 py-0.5 text-[11px] font-semibold text-[#6D4C41]">
+                            <LogOut className="h-3 w-3 text-[#7C4A21]" />
+                            Saiu às {entry.checkOutTime || "--:--"}
+                          </span>
+                        ) : null}
                       </div>
                       <p className="text-xs text-[#6D4C41]">
                         {entry.dogBreed} • Tutor:{" "}
@@ -745,9 +789,5 @@ export function DiaryClient({
                 </div>
               </div>
             );
-          })}
-        </div>
-      )}
-    </div>
-  );
+  }
 }

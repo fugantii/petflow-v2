@@ -5,8 +5,13 @@ import {
 } from "@/components/attendance/diary-client";
 import { requireAuthContext } from "@/lib/auth-context";
 import { canAccessCareTabs } from "@/lib/constants";
-import { formatDateBR, getSaoPauloTodayDateString } from "@/lib/date";
 import {
+  formatDateBR,
+  formatTimeSP,
+  getSaoPauloTodayDateString,
+} from "@/lib/date";
+import {
+  getCheckedOutAttendancesForToday,
   getEffectiveMealStatusForToday,
   getPresentAttendancesForToday,
 } from "@/lib/diary-helpers";
@@ -32,11 +37,11 @@ export default async function DiarioPage() {
   }
 
   const todaySP = getSaoPauloTodayDateString();
-  const rows = await getPresentAttendancesForToday(
-    ctx.tenantId,
-    ctx.branchId,
-    todaySP
-  );
+  const [presentRows, checkedOutRows] = await Promise.all([
+    getPresentAttendancesForToday(ctx.tenantId, ctx.branchId, todaySP),
+    getCheckedOutAttendancesForToday(ctx.tenantId, ctx.branchId, todaySP),
+  ]);
+  const rows = [...presentRows, ...checkedOutRows];
 
   const entries: DiaryDogEntry[] = rows.map((row) => ({
     attendanceId: row.id,
@@ -48,6 +53,8 @@ export default async function DiarioPage() {
     allergies: row.dog.allergies,
     tutorName: row.dog.tutorLinks[0]?.tutor.name ?? "",
     modality: row.modality,
+    attendanceStatus: row.status === "CHECKED_OUT" ? "CHECKED_OUT" : "PRESENT",
+    checkOutTime: row.checkOutAt ? formatTimeSP(row.checkOutAt) : null,
     date: row.date,
     breakfastEnabled: row.breakfastEnabled,
     lunchEnabled: row.lunchEnabled,
