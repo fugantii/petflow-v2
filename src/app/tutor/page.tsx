@@ -14,6 +14,8 @@ import {
   type TutorDogCardData,
   type TutorHotelOrderSummary,
   type TutorLedgerSummary,
+  type TutorReplacementCreditSummary,
+  type TutorReplacementRequestSummary,
 } from "@/components/tutor/tutor-portal-client";
 import type {
   TutorAnnouncementItem,
@@ -154,6 +156,8 @@ export default async function TutorPortalPage() {
     rawLedgerEntries,
     rawAnnouncements,
     rawDirectMessages,
+    rawReplacementCredits,
+    rawReplacementRequests,
   ] =
     tutorIds.length > 0
       ? await Promise.all([
@@ -352,8 +356,33 @@ export default async function TutorPortalPage() {
             orderBy: { createdAt: "asc" },
             take: 150,
           }),
+          prisma.replacementCredit.findMany({
+            where: {
+              tenantId: ctx.tenantId,
+              tutorId: { in: tutorIds },
+              status: "AVAILABLE",
+              expiresAt: { gte: now },
+            },
+            include: {
+              dog: { select: { id: true, name: true, fixedWeekdays: true } },
+              sourceAttendance: { select: { date: true } },
+            },
+            orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }],
+          }),
+          prisma.replacementRequest.findMany({
+            where: {
+              tenantId: ctx.tenantId,
+              tutorId: { in: tutorIds },
+              requestedDate: { startsWith: todaySP.slice(0, 7) },
+            },
+            include: {
+              dog: { select: { name: true } },
+            },
+            orderBy: { createdAt: "desc" },
+            take: 20,
+          }),
         ])
-      : [[], [], [], [], [], [], [], [], [], [], []];
+      : [[], [], [], [], [], [], [], [], [], [], [], [], []];
 
   const todayDiaryByDogId = new Map<string, (typeof todayDiaryRows)[number]>();
   for (const row of todayDiaryRows) {
@@ -570,6 +599,30 @@ export default async function TutorPortalPage() {
     (m) => m.sender.role !== "TUTOR" && m.readByTutorAt === null
   ).length;
 
+  const replacementCredits: TutorReplacementCreditSummary[] =
+    rawReplacementCredits.map((c) => ({
+      id: c.id,
+      dogId: c.dogId,
+      dogName: c.dog.name,
+      dogFixedWeekdays: c.dog.fixedWeekdays,
+      referenceMonth: c.referenceMonth,
+      expiresAt: c.expiresAt.toISOString(),
+      sourceDate: c.sourceAttendance.date,
+      reason: c.reason,
+    }));
+
+  const replacementRequests: TutorReplacementRequestSummary[] =
+    rawReplacementRequests.map((r) => ({
+      id: r.id,
+      dogId: r.dogId,
+      dogName: r.dog.name,
+      requestedDate: r.requestedDate,
+      tutorNote: r.tutorNote,
+      status: r.status,
+      adminNote: r.adminNote,
+      createdAt: r.createdAt.toISOString(),
+    }));
+
   const defaultTutorId = directTutor?.id ?? tutorIds[0] ?? null;
 
   const hasExemptBenefit =
@@ -658,6 +711,8 @@ export default async function TutorPortalPage() {
           announcements={announcements}
           directMessages={directMessages}
           unreadMessagesCount={unreadMessagesCount}
+          replacementCredits={replacementCredits}
+          replacementRequests={replacementRequests}
         />
       </main>
 

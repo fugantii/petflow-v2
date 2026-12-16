@@ -8,8 +8,11 @@ import { canManageOperationsAdmin } from "@/lib/permissions";
 import {
   buildSaoPauloDateTime,
   enumerateDateRange,
+  formatDateBR,
+  formatShortDateBR,
   getSaoPauloCurrentTimeString,
   getSaoPauloDayBounds,
+  getSaoPauloMonthEnd,
   getSaoPauloTodayDateString,
   normalizeTimeHHMM,
   toSaoPauloDateString,
@@ -587,6 +590,8 @@ const markAbsentSchema = z.object({
   dogId: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   modality: z.nativeEnum(AttendanceModality).optional(),
+  grantReplacement: z.boolean().default(false),
+  absenceReason: z.string().trim().max(500).optional(),
 });
 
 export async function markAbsentAction(
@@ -602,19 +607,55 @@ export async function markAbsentAction(
     return { ok: false, message: "Dados inválidos para registrar falta." };
   }
 
-  const { dogId, date, modality } = parsed.data;
+  const { dogId, date, modality, grantReplacement } = parsed.data;
+  const absenceReason = parsed.data.absenceReason?.trim() || null;
   const { tenantId, branchId } = ctx;
+
+  if (grantReplacement && !canManageOperationsAdmin(ctx)) {
+    return {
+      ok: false,
+      message: "Apenas Coordenação/Admin pode conceder crédito de reposição.",
+    };
+  }
+
+  if (grantReplacement && (!absenceReason || absenceReason.length < 3)) {
+    return {
+      ok: false,
+      message: "Informe o motivo da falta justificável (mínimo 3 caracteres).",
+    };
+  }
 
   const dog = await prisma.dog.findFirst({
     where: { id: dogId, tenantId, branchId, isActive: true },
-    select: { id: true, name: true },
+    select: {
+      id: true,
+      name: true,
+      tutorLinks: {
+        select: { tutorId: true },
+        orderBy: [{ isPrimary: "desc" }],
+        take: 1,
+      },
+    },
   });
   if (!dog) {
     return { ok: false, message: "Cão não encontrado nesta filial." };
   }
 
+  const primaryTutorId = dog.tutorLinks[0]?.tutorId ?? null;
+  if (grantReplacement && !primaryTutorId) {
+    return {
+      ok: false,
+      message: "Cão sem tutor principal vinculado para receber o crédito.",
+    };
+  }
+
   const existing = await prisma.attendance.findFirst({
     where: { tenantId, branchId, dogId, date },
+    include: {
+      replacementCredit: {
+        select: { id: true, status: true },
+      },
+    },
     orderBy: { checkInAt: "desc" },
   });
 
@@ -628,30 +669,111 @@ export async function markAbsentAction(
     };
   }
 
-  if (existing) {
-    await prisma.attendance.update({
-      where: { id: existing.id },
-      data: { status: "ABSENT" },
+  if (
+    existing?.replacementCredit &&
+    existing.replacementCredit.status !== "AVAILABLE"
+  ) {
+    return {
+      ok: false,
+      message:
+        "Não é possível alterar esta falta pois o crédito de reposição já foi reservado ou utilizado.",
+    };
+  }
+
+  const referenceMonth = date.slice(0, 7);
+  const { lastDateStr, expiresAt } = getSaoPauloMonthEnd(referenceMonth);
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const attendance = existing
+        ? await tx.attendance.update({
+            where: { id: existing.id },
+            data: {
+              status: "ABSENT",
+              absenceJustified: grantReplacement,
+              absenceReason,
+              replacementGranted: grantReplacement,
+            },
+          })
+        : await tx.attendance.create({
+            data: {
+              tenantId,
+              branchId,
+              dogId,
+              date,
+              modality: modality ?? "DAYCARE",
+              status: "ABSENT",
+              absenceJustified: grantReplacement,
+              absenceReason,
+              replacementGranted: grantReplacement,
+            },
+          });
+
+      if (grantReplacement && primaryTutorId) {
+        if (existing?.replacementCredit) {
+          await tx.replacementCredit.update({
+            where: { id: existing.replacementCredit.id },
+            data: {
+              reason: absenceReason,
+              grantedByUserId: ctx.userId,
+              expiresAt,
+              referenceMonth,
+            },
+          });
+        } else {
+          await tx.replacementCredit.create({
+            data: {
+              tenantId,
+              branchId,
+              dogId,
+              tutorId: primaryTutorId,
+              sourceAttendanceId: attendance.id,
+              referenceMonth,
+              expiresAt,
+              reason: absenceReason,
+              status: "AVAILABLE",
+              grantedByUserId: ctx.userId,
+            },
+          });
+
+          await tx.message.create({
+            data: {
+              tenantId,
+              branchId,
+              channel: "TUTOR_DIRECT",
+              tutorId: primaryTutorId,
+              senderUserId: ctx.userId,
+              senderName: ctx.name,
+              content: `Falta de ${dog.name} em ${formatShortDateBR(date)} registrada como justificável. Você ganhou 1 crédito de reposição válido até ${formatDateBR(lastDateStr)} — solicite a data diretamente no seu Portal do Tutor.`,
+              readByStaffAt: new Date(),
+              readByTutorAt: null,
+            },
+          });
+        }
+      } else if (!grantReplacement && existing?.replacementCredit) {
+        await tx.replacementCredit.delete({
+          where: { id: existing.replacementCredit.id },
+        });
+      }
     });
-  } else {
-    await prisma.attendance.create({
-      data: {
-        tenantId,
-        branchId,
-        dogId,
-        date,
-        modality: modality ?? "DAYCARE",
-        status: "ABSENT",
-      },
-    });
+  } catch (err) {
+    console.error("Erro ao registrar falta:", err);
+    return {
+      ok: false,
+      message: "Não foi possível registrar a falta. Tente novamente.",
+    };
   }
 
   revalidatePath("/dashboard/presenca");
   revalidatePath("/dashboard/checkin");
+  revalidatePath("/dashboard/mensagens");
+  revalidatePath("/tutor");
 
   return {
     ok: true,
-    message: `Falta registrada para ${dog.name}.`,
+    message: grantReplacement
+      ? `Falta justificável registrada para ${dog.name} com 1 crédito de reposição.`
+      : `Falta registrada para ${dog.name}.`,
   };
 }
 

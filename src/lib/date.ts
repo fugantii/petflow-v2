@@ -200,3 +200,21 @@ export function getSaoPauloDayBounds(dateStr: string): {
     endOfDay: new Date(`${dateStr}T23:59:59.999-03:00`),
   };
 }
+
+/**
+ * Retorna a data do último dia do mês (YYYY-MM-DD) e o Date às 23:59:59.999-03:00 em America/Sao_Paulo.
+ */
+export function getSaoPauloMonthEnd(referenceMonth: string): {
+  lastDateStr: string;
+  expiresAt: Date;
+} {
+  const [yStr, mStr] = referenceMonth.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const lastDateStr = `${yStr}-${mStr}-${String(lastDay).padStart(2, "0")}`;
+  return {
+    lastDateStr,
+    expiresAt: new Date(`${lastDateStr}T23:59:59.999-03:00`),
+  };
+}

@@ -105,6 +105,11 @@ export default async function CheckinPage({
       .filter((a) => a.status === "EXPECTED" && a.modality === "DAYCARE")
       .map((a) => a.dogId)
   );
+  const expectedReplacementDogIds = new Set(
+    todayAttendances
+      .filter((a) => a.status === "EXPECTED" && a.modality === "REPLACEMENT")
+      .map((a) => a.dogId)
+  );
 
   const reservationByDog = new Map<
     string,
@@ -122,6 +127,7 @@ export default async function CheckinPage({
     const reservation = reservationByDog.get(dog.id) ?? null;
     const isFixedWeekday = dog.fixedWeekdays.includes(weekday);
     const hasExpectedDaycareAttendance = expectedDaycareDogIds.has(dog.id);
+    const hasExpectedReplacementAttendance = expectedReplacementDogIds.has(dog.id);
 
     return {
       id: dog.id,
@@ -139,8 +145,12 @@ export default async function CheckinPage({
       primaryTutorPhone: primaryTutor?.phone ?? "",
       allTutorNames,
       isExpectedToday:
-        isFixedWeekday || hasExpectedDaycareAttendance || Boolean(reservation),
+        isFixedWeekday ||
+        hasExpectedDaycareAttendance ||
+        hasExpectedReplacementAttendance ||
+        Boolean(reservation),
       hasExpectedDaycareAttendance,
+      hasExpectedReplacementAttendance,
       alreadyPresentToday: presentDogIds.has(dog.id),
       hotelReservation: reservation
         ? {

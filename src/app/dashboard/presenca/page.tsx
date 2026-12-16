@@ -61,6 +61,12 @@ export default async function PresencePage({
     checkOutAt: true,
     belongings: true,
     checkoutBelongingsConfirmed: true,
+    absenceJustified: true,
+    absenceReason: true,
+    replacementGranted: true,
+    replacementCredit: {
+      select: { status: true },
+    },
     dog: {
       select: {
         name: true,
@@ -199,6 +205,10 @@ export default async function PresencePage({
       medicationCount: att._count.medicationItems,
       belongingsCount: att.belongings.length,
       checkoutBelongingsConfirmed: att.checkoutBelongingsConfirmed,
+      absenceJustified: att.absenceJustified,
+      absenceReason: att.absenceReason,
+      replacementGranted: att.replacementGranted,
+      replacementCreditStatus: att.replacementCredit?.status ?? null,
     });
   }
 

@@ -8,6 +8,7 @@ import {
   Bath,
   BedDouble,
   BellRing,
+  CalendarDays,
   Car,
   ChevronDown,
   MapPinCheck,
@@ -81,6 +82,14 @@ interface LatestPendingHotelReservation {
   checkInDate: string;
 }
 
+interface LatestPendingReplacementRequest {
+  id: string;
+  dogName: string;
+  tutorName: string;
+  requestedDate: string;
+  createdAt: string;
+}
+
 interface OperationsAlertsPayload {
   branchId: string;
   branchName: string;
@@ -103,9 +112,11 @@ interface OperationsAlertsPayload {
   latestUnreadTutorMessage?: UnreadTutorMessageSummary | null;
   pendingHotelCount?: number;
   pendingBathCount?: number;
+  pendingReplacementCount?: number;
   pendingOrdersCount?: number;
   latestPendingBathRequest?: LatestPendingBathRequest | null;
   latestPendingHotelReservation?: LatestPendingHotelReservation | null;
+  latestPendingReplacementRequest?: LatestPendingReplacementRequest | null;
 }
 
 const POLL_INTERVAL_MS = 45_000;
@@ -205,6 +216,8 @@ export function MedicationAndMealAlertMonitor({
     useState<LatestPendingBathRequest | null>(null);
   const [hotelRequestToast, setHotelRequestToast] =
     useState<LatestPendingHotelReservation | null>(null);
+  const [replacementRequestToast, setReplacementRequestToast] =
+    useState<LatestPendingReplacementRequest | null>(null);
   const lastSoundKeyRef = useRef<string | null>(null);
   const lastMessageSoundIdRef = useRef<string | null>(null);
 
@@ -476,6 +489,14 @@ export function MedicationAndMealAlertMonitor({
       setHotelRequestToast(latestHotel);
     }
 
+    const latestReplacement = data.latestPendingReplacementRequest;
+    if (latestReplacement && !seenSet.has(`replacement_req:${latestReplacement.id}`)) {
+      seenSet.add(`replacement_req:${latestReplacement.id}`);
+      updated = true;
+      shouldPlayTone = true;
+      setReplacementRequestToast(latestReplacement);
+    }
+
     if (updated) {
       persistSessionKeySet(ORDER_REQUESTS_SEEN_KEY, seenSet);
     }
@@ -486,6 +507,7 @@ export function MedicationAndMealAlertMonitor({
     data?.roles.canManageOpsAdmin,
     data?.latestPendingBathRequest,
     data?.latestPendingHotelReservation,
+    data?.latestPendingReplacementRequest,
     pathname,
   ]);
 
@@ -752,6 +774,55 @@ export function MedicationAndMealAlertMonitor({
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
               >
                 Aprovar em Pedidos
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {replacementRequestToast ? (
+          <div className="rounded-2xl border border-[#7C4A21]/30 bg-[#FFFFFF] p-4 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+                  <CalendarDays className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[#3E2723]">
+                    Nova solicitação de reposição
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-[#6D4C41]">
+                    {replacementRequestToast.dogName} ({replacementRequestToast.tutorName}) — Para{" "}
+                    {formatShortDateBR(replacementRequestToast.requestedDate)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplacementRequestToast(null)}
+                aria-label="Fechar notificação de reposição"
+                className="cursor-pointer rounded-lg p-1 text-[#6D4C41] hover:bg-[#FAF6F0]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReplacementRequestToast(null)}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReplacementRequestToast(null);
+                  router.push("/dashboard/pedidos?tab=reposicoes");
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
+              >
+                Ver em Pedidos
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>

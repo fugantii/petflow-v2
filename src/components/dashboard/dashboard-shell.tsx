@@ -56,33 +56,41 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
   let pendingOrdersCount = 0;
   let unreadTutorMessagesCount = 0;
   if (canOpsAdmin && ctx.tenantId && ctx.branchId) {
-    const [pendingHotel, pendingBaths, unreadMessages] = await Promise.all([
-      prisma.hotelReservation.count({
-        where: {
-          tenantId: ctx.tenantId,
-          branchId: ctx.branchId,
-          status: "PENDING",
-        },
-      }),
-      prisma.bathAppointment.count({
-        where: {
-          tenantId: ctx.tenantId,
-          branchId: ctx.branchId,
-          status: "REQUESTED",
-        },
-      }),
-      prisma.message.count({
-        where: {
-          tenantId: ctx.tenantId,
-          branchId: ctx.branchId,
-          channel: "TUTOR_DIRECT",
-          tutorId: { not: null },
-          readByStaffAt: null,
-          sender: { role: "TUTOR" },
-        },
-      }),
-    ]);
-    pendingOrdersCount = pendingHotel + pendingBaths;
+    const [pendingHotel, pendingBaths, pendingReplacements, unreadMessages] =
+      await Promise.all([
+        prisma.hotelReservation.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+        }),
+        prisma.bathAppointment.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "REQUESTED",
+          },
+        }),
+        prisma.replacementRequest.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+        }),
+        prisma.message.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            channel: "TUTOR_DIRECT",
+            tutorId: { not: null },
+            readByStaffAt: null,
+            sender: { role: "TUTOR" },
+          },
+        }),
+      ]);
+    pendingOrdersCount = pendingHotel + pendingBaths + pendingReplacements;
     unreadTutorMessagesCount = unreadMessages;
   }
 

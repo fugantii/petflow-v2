@@ -64,7 +64,7 @@ import {
   STOOL_STATUS_LABELS,
   WEEKDAY_OPTIONS,
 } from "@/lib/constants";
-import { formatDateBR, formatTimeSP } from "@/lib/date";
+import { formatDateBR, formatTimeSP, toSaoPauloDateString } from "@/lib/date";
 import { sanitizeContractHtml } from "@/lib/html-security";
 import {
   formatCurrencyBRL,
@@ -189,6 +189,28 @@ export interface TutorLedgerSummary {
   pixCity: string | null;
 }
 
+export interface TutorReplacementCreditSummary {
+  id: string;
+  dogId: string;
+  dogName: string;
+  dogFixedWeekdays: number[];
+  referenceMonth: string;
+  expiresAt: string;
+  sourceDate: string;
+  reason: string | null;
+}
+
+export interface TutorReplacementRequestSummary {
+  id: string;
+  dogId: string;
+  dogName: string;
+  requestedDate: string;
+  tutorNote: string | null;
+  status: string;
+  adminNote: string | null;
+  createdAt: string;
+}
+
 interface TutorPortalClientProps {
   todaySP: string;
   currentMonthSP: string;
@@ -210,6 +232,8 @@ interface TutorPortalClientProps {
   announcements: TutorAnnouncementItem[];
   directMessages: TutorDirectChatItem[];
   unreadMessagesCount?: number;
+  replacementCredits?: TutorReplacementCreditSummary[];
+  replacementRequests?: TutorReplacementRequestSummary[];
 }
 
 const LEDGER_CATEGORY_LABELS: Record<LedgerCategory, string> = {
@@ -294,6 +318,8 @@ export function TutorPortalClient({
   announcements,
   directMessages,
   unreadMessagesCount = 0,
+  replacementCredits = [],
+  replacementRequests = [],
 }: TutorPortalClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -472,6 +498,14 @@ export function TutorPortalClient({
     BATH_SERVICE_OPTIONS[0]
   );
   const [bathCoatDetails, setBathCoatDetails] = useState("");
+
+  // Modal Solicitar Reposição
+  const [replacementModalCredit, setReplacementModalCredit] =
+    useState<TutorReplacementCreditSummary | null>(null);
+  const [replacementDate, setReplacementDate] = useState("");
+  const [replacementNote, setReplacementNote] = useState("");
+  const [replacementSubmitting, setReplacementSubmitting] = useState(false);
+  const [replacementError, setReplacementError] = useState<string | null>(null);
 
   // Formulário Reservar Hotel (Multi-cães)
   const [hotelDogIds, setHotelDogIds] = useState<string[]>(() =>
@@ -770,6 +804,62 @@ export function TutorPortalClient({
     }
   }
 
+  function openReplacementModal(credit: TutorReplacementCreditSummary) {
+    setReplacementModalCredit(credit);
+    setReplacementDate("");
+    setReplacementNote("");
+    setReplacementError(null);
+  }
+
+  async function handleSubmitReplacementRequest(e: React.FormEvent) {
+    e.preventDefault();
+    if (!replacementModalCredit) return;
+    if (!replacementDate) {
+      setReplacementError("Escolha a data desejada para a reposição.");
+      return;
+    }
+
+    setReplacementSubmitting(true);
+    setReplacementError(null);
+
+    try {
+      const res = await fetch("/api/tutor/replacement-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dogId: replacementModalCredit.dogId,
+          creditId: replacementModalCredit.id,
+          requestedDate: replacementDate,
+          tutorNote: replacementNote.trim() || undefined,
+        }),
+      });
+      const body = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || !body.ok) {
+        setReplacementError(
+          body.error ?? "Não foi possível enviar a solicitação."
+        );
+        return;
+      }
+
+      setReplacementModalCredit(null);
+      setFeedback({
+        type: "success",
+        text:
+          body.message ??
+          "Solicitação de reposição enviada para aprovação da creche!",
+      });
+      router.refresh();
+    } catch {
+      setReplacementError("Erro de conexão ao enviar solicitação.");
+    } finally {
+      setReplacementSubmitting(false);
+    }
+  }
+
   function handleRequestBath(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
@@ -890,6 +980,136 @@ export function TutorPortalClient({
             {syncingStatus ? "Atualizando..." : "Atualizar"}
           </button>
         </div>
+
+        {/* Card de Créditos de Reposição Disponíveis & Solicitações do Mês */}
+        {replacementCredits.length > 0 || replacementRequests.length > 0 ? (
+          <div className="rounded-2xl border border-[#DFD2C0] bg-white p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FAF6F0] text-[#7C4A21] border border-[#E6D9C8]">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-[#3E2723]">
+                    Créditos de Reposição
+                  </h3>
+                  <p className="text-xs text-[#6D4C41]">
+                    Utilize seus créditos de faltas justificadas dentro do mesmo mês.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {replacementCredits.length > 0 ? (
+              <div className="space-y-2.5">
+                {(() => {
+                  const grouped = new Map<
+                    string,
+                    {
+                      dogId: string;
+                      dogName: string;
+                      count: number;
+                      firstCredit: TutorReplacementCreditSummary;
+                    }
+                  >();
+                  for (const credit of replacementCredits) {
+                    const existing = grouped.get(credit.dogId);
+                    if (existing) {
+                      existing.count += 1;
+                    } else {
+                      grouped.set(credit.dogId, {
+                        dogId: credit.dogId,
+                        dogName: credit.dogName,
+                        count: 1,
+                        firstCredit: credit,
+                      });
+                    }
+                  }
+                  return Array.from(grouped.values()).map((entry) => (
+                    <div
+                      key={entry.dogId}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6D9C8] bg-[#FAF6F0]/70 px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#3E2723]">
+                          {entry.dogName}:{" "}
+                          <span className="text-[#7C4A21]">
+                            {entry.count} crédito(s) de reposição disponível(is)
+                          </span>
+                        </p>
+                        <p className="text-xs text-[#6D4C41]">
+                          Válido até{" "}
+                          <strong>
+                            {formatDateBR(entry.firstCredit.expiresAt)}
+                          </strong>{" "}
+                          (falta em {formatDateBR(entry.firstCredit.sourceDate)})
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openReplacementModal(entry.firstCredit)}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#653B19]"
+                      >
+                        <CalendarDays className="h-3.5 w-3.5" />
+                        Solicitar Reposição
+                      </button>
+                    </div>
+                  ));
+                })()}
+              </div>
+            ) : null}
+
+            {replacementRequests.length > 0 ? (
+              <div className="space-y-2 border-t border-[#EFE6DA] pt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6D4C41]">
+                  Solicitações deste mês
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {replacementRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="rounded-xl border border-[#E6D9C8] bg-[#FAF6F0]/50 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#3E2723]">
+                          {req.dogName} • {formatDateBR(req.requestedDate)}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            req.status === "APPROVED"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : req.status === "REJECTED"
+                                ? "bg-red-100 text-red-800"
+                                : "bg-amber-100 text-amber-900"
+                          }`}
+                        >
+                          {req.status === "APPROVED"
+                            ? "Aprovada"
+                            : req.status === "REJECTED"
+                              ? "Recusada"
+                              : "Aguardando aprovação"}
+                        </span>
+                      </div>
+                      {req.status === "APPROVED" ? (
+                        <p className="mt-1 text-[11px] text-emerald-800">
+                          Aprovada para {formatDateBR(req.requestedDate)}
+                        </p>
+                      ) : req.status === "REJECTED" ? (
+                        <p className="mt-1 text-[11px] text-red-800">
+                          Recusada{req.adminNote ? ` — ${req.adminNote}` : ""} — crédito liberado para nova escolha
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-[11px] text-[#6D4C41]">
+                          Aguardando aprovação para {formatDateBR(req.requestedDate)}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* Card de Retirada / Portaria (quando >= 1 cão está PRESENT) */}
         {presentDogs.length > 0 ? (
@@ -2190,6 +2410,151 @@ export function TutorPortalClient({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Modal Solicitar Reposição */}
+      {replacementModalCredit ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <div className="w-full max-w-md rounded-3xl border border-[#E6D9C8] bg-[#FAF6F0] p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-[#3E2723]">
+                  Solicitar Reposição
+                </h3>
+                <p className="mt-0.5 text-xs text-[#6D4C41]">
+                  Crédito de{" "}
+                  <strong className="text-[#3E2723]">
+                    {replacementModalCredit.dogName}
+                  </strong>{" "}
+                  • válido até{" "}
+                  {formatDateBR(replacementModalCredit.expiresAt)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplacementModalCredit(null)}
+                className="cursor-pointer rounded-xl p-1.5 text-[#6D4C41] hover:bg-[#EFE6DA]"
+                aria-label="Fechar modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmitReplacementRequest}
+              className="mt-4 space-y-4"
+            >
+              {(() => {
+                const sameDogCredits = replacementCredits.filter(
+                  (c) => c.dogId === replacementModalCredit.dogId
+                );
+                const maxDate = toSaoPauloDateString(
+                  replacementModalCredit.expiresAt
+                );
+                const fixedLabels = replacementModalCredit.dogFixedWeekdays
+                  .map(
+                    (wd) =>
+                      WEEKDAY_OPTIONS.find((w) => w.value === wd)?.short ?? ""
+                  )
+                  .filter(Boolean)
+                  .join(", ");
+
+                return (
+                  <>
+                    {replacementCredits.length > 1 ? (
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#3E2723]">
+                          Cão
+                        </label>
+                        <select
+                          value={replacementModalCredit.id}
+                          onChange={(e) => {
+                            const found = replacementCredits.find(
+                              (c) => c.id === e.target.value
+                            );
+                            if (found) setReplacementModalCredit(found);
+                          }}
+                          className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723] outline-none focus:border-[#7C4A21]"
+                        >
+                          {replacementCredits.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.dogName} (falta {formatDateBR(c.sourceDate)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#3E2723]">
+                        Data desejada para reposição *
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        min={todaySP}
+                        max={maxDate}
+                        value={replacementDate}
+                        onChange={(e) => setReplacementDate(e.target.value)}
+                        className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723] outline-none focus:border-[#7C4A21]"
+                      />
+                      <p className="mt-1.5 text-[11px] text-[#6D4C41]">
+                        {fixedLabels
+                          ? `Dias fixos de ${replacementModalCredit.dogName}: ${fixedLabels} — escolha outro dia útil deste mês.`
+                          : `Escolha um dia útil deste mês até ${formatDateBR(maxDate)}.`}
+                        {sameDogCredits.length > 1
+                          ? ` (${sameDogCredits.length} créditos disponíveis)`
+                          : ""}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#3E2723]">
+                        Observação para a equipe{" "}
+                        <span className="font-normal text-[#6D4C41]">
+                          (opcional)
+                        </span>
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={replacementNote}
+                        onChange={(e) => setReplacementNote(e.target.value)}
+                        placeholder="Ex.: Horário previsto de chegada ou recado..."
+                        className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723] outline-none focus:border-[#7C4A21]"
+                      />
+                    </div>
+                  </>
+                );
+              })()}
+
+              {replacementError ? (
+                <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+                  {replacementError}
+                </p>
+              ) : null}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={replacementSubmitting}
+                  onClick={() => setReplacementModalCredit(null)}
+                  className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-4 py-2 text-xs font-semibold text-[#3E2723] hover:bg-[#EFE6DA]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={replacementSubmitting}
+                  className="cursor-pointer rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white hover:bg-[#653B19] disabled:opacity-50"
+                >
+                  {replacementSubmitting
+                    ? "Enviando..."
+                    : "Enviar Solicitação de Reposição"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       ) : null}

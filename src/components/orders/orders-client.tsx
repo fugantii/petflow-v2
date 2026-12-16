@@ -6,9 +6,11 @@ import {
   Bath,
   BedDouble,
   Calendar,
+  CalendarDays,
   CheckCircle2,
   Dog as DogIcon,
   ShieldCheck,
+  Sparkles,
   XCircle,
 } from "lucide-react";
 import type { HotelReservationStatus } from "@prisma/client";
@@ -18,8 +20,15 @@ import {
   rejectBathRequestAction,
   rejectHotelReservationAction,
 } from "@/app/actions/order-actions";
-import { HOTEL_RESERVATION_STATUS_LABELS } from "@/lib/constants";
-import { formatDateBR, normalizeTimeHHMM } from "@/lib/date";
+import {
+  HOTEL_RESERVATION_STATUS_LABELS,
+  WEEKDAY_OPTIONS,
+} from "@/lib/constants";
+import {
+  formatDateBR,
+  getWeekdayFromDateString,
+  normalizeTimeHHMM,
+} from "@/lib/date";
 
 export interface HotelOrderItem {
   id: string;
@@ -52,10 +61,26 @@ export interface BathRequestItem {
   price: number;
 }
 
+export interface ReplacementOrderItem {
+  id: string;
+  dogId: string;
+  dogName: string;
+  dogBreed: string;
+  tutorName: string;
+  tutorPhone: string;
+  requestedDate: string;
+  tutorNote: string | null;
+  sourceAbsenceDate: string;
+  sourceAbsenceReason: string | null;
+  predictedDaycareCount: number;
+  maxDaycareCapacity: number;
+}
+
 interface OrdersClientProps {
-  initialTab: "hotel" | "banhos";
+  initialTab: "hotel" | "banhos" | "reposicoes";
   hotelReservations: HotelOrderItem[];
   bathRequests: BathRequestItem[];
+  replacementRequests?: ReplacementOrderItem[];
 }
 
 const HOTEL_BADGE_CLASS: Record<HotelReservationStatus, string> = {
@@ -77,10 +102,18 @@ export function OrdersClient({
   initialTab,
   hotelReservations,
   bathRequests,
+  replacementRequests = [],
 }: OrdersClientProps) {
   const router = useRouter();
-  const [tab, setTab] = useState<"hotel" | "banhos">(initialTab);
+  const [tab, setTab] = useState<"hotel" | "banhos" | "reposicoes">(initialTab);
   const [isPending, startTransition] = useTransition();
+  const [rejectingReplacementId, setRejectingReplacementId] = useState<
+    string | null
+  >(null);
+  const [replacementRejectReason, setReplacementRejectReason] = useState("");
+  const [processingReplacementId, setProcessingReplacementId] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
     setTab(initialTab);
@@ -131,7 +164,7 @@ export function OrdersClient({
       if (res.ok) {
         const nextCount = Math.max(
           0,
-          pendingHotelCount + bathRequests.length - 1
+          pendingHotelCount + bathRequests.length + replacementRequests.length - 1
         );
         window.dispatchEvent(
           new CustomEvent("petflow:pending-orders", {
@@ -142,6 +175,105 @@ export function OrdersClient({
         router.refresh();
       }
     });
+  }
+
+  async function handleApproveReplacement(id: string) {
+    setFeedback(null);
+    setProcessingReplacementId(id);
+    try {
+      const res = await fetch(`/api/replacement-requests/${id}/approve`, {
+        method: "POST",
+      });
+      const body = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || !body.ok) {
+        setFeedback({
+          type: "error",
+          text: body.error ?? "Não foi possível aprovar a reposição.",
+        });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        text: body.message ?? "Reposição aprovada!",
+      });
+      const nextCount = Math.max(
+        0,
+        pendingHotelCount + bathRequests.length + replacementRequests.length - 1
+      );
+      window.dispatchEvent(
+        new CustomEvent("petflow:pending-orders", {
+          detail: { count: nextCount },
+        })
+      );
+      window.dispatchEvent(new Event("petflow-alerts-refresh"));
+      router.refresh();
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Erro de conexão ao aprovar reposição.",
+      });
+    } finally {
+      setProcessingReplacementId(null);
+    }
+  }
+
+  async function handleRejectReplacement(id: string) {
+    if (replacementRejectReason.trim().length < 3) {
+      setFeedback({
+        type: "error",
+        text: "Informe o motivo da recusa (mínimo 3 caracteres).",
+      });
+      return;
+    }
+    setFeedback(null);
+    setProcessingReplacementId(id);
+    try {
+      const res = await fetch(`/api/replacement-requests/${id}/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ adminNote: replacementRejectReason.trim() }),
+      });
+      const body = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || !body.ok) {
+        setFeedback({
+          type: "error",
+          text: body.error ?? "Não foi possível recusar a reposição.",
+        });
+        return;
+      }
+      setRejectingReplacementId(null);
+      setReplacementRejectReason("");
+      setFeedback({
+        type: "success",
+        text: body.message ?? "Reposição recusada.",
+      });
+      const nextCount = Math.max(
+        0,
+        pendingHotelCount + bathRequests.length + replacementRequests.length - 1
+      );
+      window.dispatchEvent(
+        new CustomEvent("petflow:pending-orders", {
+          detail: { count: nextCount },
+        })
+      );
+      window.dispatchEvent(new Event("petflow-alerts-refresh"));
+      router.refresh();
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Erro de conexão ao recusar reposição.",
+      });
+    } finally {
+      setProcessingReplacementId(null);
+    }
   }
 
   return (
@@ -201,6 +333,30 @@ export function OrdersClient({
                 }`}
               >
                 {bathRequests.length}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("reposicoes")}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+              tab === "reposicoes"
+                ? "bg-[#7C4A21] text-white"
+                : "text-[#6D4C41] hover:bg-[#FAF6F0]"
+            }`}
+          >
+            <CalendarDays className="h-4 w-4" />
+            Reposições
+            {replacementRequests.length > 0 ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  tab === "reposicoes"
+                    ? "bg-white text-[#7C4A21]"
+                    : "bg-amber-500 text-white"
+                }`}
+              >
+                {replacementRequests.length}
               </span>
             ) : null}
           </button>
@@ -375,7 +531,7 @@ export function OrdersClient({
             })
           )}
         </section>
-      ) : (
+      ) : tab === "banhos" ? (
         <section className="space-y-3">
           {bathRequests.length === 0 ? (
             <div className="rounded-2xl border border-[#E6D9C8] bg-white p-10 text-center">
@@ -499,6 +655,142 @@ export function OrdersClient({
                       Recusar
                     </button>
                   </div>
+                </div>
+              );
+            })
+          )}
+        </section>
+      ) : (
+        <section className="space-y-3">
+          {replacementRequests.length === 0 ? (
+            <div className="rounded-2xl border border-[#E6D9C8] bg-white p-10 text-center">
+              <Sparkles className="mx-auto h-10 w-10 text-[#8D6E63]" />
+              <p className="mt-3 text-base font-semibold text-[#3E2723]">
+                Nenhuma solicitação de reposição pendente.
+              </p>
+            </div>
+          ) : (
+            replacementRequests.map((req) => {
+              const weekday = getWeekdayFromDateString(req.requestedDate);
+              const weekdayLabel =
+                weekday === 0
+                  ? "Domingo"
+                  : WEEKDAY_OPTIONS.find((w) => w.value === weekday)?.label ??
+                    "";
+              const isBusy = processingReplacementId === req.id;
+              const isRejecting = rejectingReplacementId === req.id;
+
+              return (
+                <div
+                  key={req.id}
+                  className="space-y-3 rounded-2xl border-2 border-amber-400 bg-amber-50/60 p-5 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <DogIcon className="h-4 w-4 text-[#7C4A21]" />
+                        <h3 className="text-base font-bold text-[#3E2723]">
+                          {req.dogName}
+                        </h3>
+                        <span className="text-xs text-[#6D4C41]">
+                          ({req.dogBreed})
+                        </span>
+                        <span className="rounded-full bg-amber-500 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                          Reposição Pendente
+                        </span>
+                      </div>
+
+                      <p className="text-xs font-medium text-[#5D4037]">
+                        Tutor: <strong>{req.tutorName}</strong> ({req.tutorPhone})
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-[#6D4C41]">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#3E2723]">
+                          <Calendar className="h-3.5 w-3.5 text-[#7C4A21]" />
+                          Data solicitada: {formatDateBR(req.requestedDate)} ({weekdayLabel})
+                        </span>
+                        <span>
+                          • Lotação prevista creche:{" "}
+                          <strong
+                            className={
+                              req.predictedDaycareCount >= req.maxDaycareCapacity
+                                ? "text-red-700"
+                                : "text-[#7C4A21]"
+                            }
+                          >
+                            {req.predictedDaycareCount}/{req.maxDaycareCapacity} cães
+                          </strong>
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-[#6D4C41]">
+                        Falta original: {formatDateBR(req.sourceAbsenceDate)}
+                        {req.sourceAbsenceReason
+                          ? ` • Motivo: "${req.sourceAbsenceReason}"`
+                          : ""}
+                      </p>
+
+                      {req.tutorNote ? (
+                        <p className="rounded-xl border border-[#E6D9C8] bg-white px-3 py-1.5 text-xs text-[#5D4037]">
+                          Observação do tutor: {req.tutorNote}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleApproveReplacement(req.id)}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        {isBusy ? "Processando..." : "Aprovar Reposição"}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setRejectingReplacementId(
+                            isRejecting ? null : req.id
+                          );
+                          setReplacementRejectReason("");
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E5B8B2] bg-white px-3.5 py-2 text-xs font-semibold text-[#8E2A20] hover:bg-[#FDF3F2] disabled:opacity-50"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        Recusar
+                      </button>
+                    </div>
+                  </div>
+
+                  {isRejecting ? (
+                    <div className="flex flex-wrap items-end gap-2 rounded-xl border border-[#E5B8B2] bg-white p-3">
+                      <div className="min-w-[240px] flex-1">
+                        <label className="mb-1 block text-[11px] font-semibold text-[#8E2A20]">
+                          Motivo da recusa (será enviado ao tutor e o crédito será devolvido) *
+                        </label>
+                        <input
+                          type="text"
+                          value={replacementRejectReason}
+                          onChange={(e) =>
+                            setReplacementRejectReason(e.target.value)
+                          }
+                          placeholder="Ex.: Dia com lotação máxima, escolha outra data..."
+                          className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3 py-2 text-xs text-[#3E2723] outline-none focus:border-[#7C4A21]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleRejectReplacement(req.id)}
+                        className="cursor-pointer rounded-xl bg-[#8E2A20] px-4 py-2 text-xs font-bold text-white hover:bg-[#701F17] disabled:opacity-50"
+                      >
+                        Confirmar Recusa
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               );
             })

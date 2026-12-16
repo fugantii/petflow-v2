@@ -148,6 +148,8 @@ model Tenant {
   storeProducts      StoreProduct[]
   messages           Message[]
   nescauKnowledge    NescauKnowledge[]
+  replacementCredits ReplacementCredit[]
+  replacementRequests ReplacementRequest[]
 }
 
 model Branch {
@@ -199,6 +201,8 @@ model Branch {
   storeProducts      StoreProduct[]
   messages           Message[]
   nescauKnowledge    NescauKnowledge[]
+  replacementCredits ReplacementCredit[]
+  replacementRequests ReplacementRequest[]
 
   @@index([tenantId])
 }
@@ -232,6 +236,9 @@ model User {
   payrollRecords      StaffPayrollRecord[]
   sentMessages        Message[]
   passwordResetTokens PasswordResetToken[]
+  grantedReplacementCredits  ReplacementCredit[]  @relation("GrantedReplacementCredits")
+  requestedReplacements      ReplacementRequest[] @relation("RequestedReplacements")
+  reviewedReplacements       ReplacementRequest[] @relation("ReviewedReplacements")
 
   @@index([tenantId])
 }
@@ -279,6 +286,8 @@ model Tutor {
   contracts         Contract[]
   ledgerEntries     LedgerEntry[]
   messages          Message[]
+  replacementCredits  ReplacementCredit[]
+  replacementRequests ReplacementRequest[]
 
   @@index([tenantId, branchId])
 }
@@ -327,6 +336,8 @@ model Dog {
   hotelReservations  HotelReservation[]
   bathAppointments   BathAppointment[]
   ledgerEntries      LedgerEntry[]
+  replacementCredits ReplacementCredit[]
+  replacementRequests ReplacementRequest[]
 
   @@index([tenantId, branchId])
 }
@@ -402,12 +413,17 @@ model Attendance {
   checkoutConfirmedAt          DateTime?
   adaptationReport             String?
   adaptationApprovedAt         DateTime?
+  absenceJustified             Boolean            @default(false)
+  absenceReason                String?
+  replacementGranted           Boolean            @default(false)
 
   tenant             Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch             Branch                  @relation(fields: [branchId], references: [id], onDelete: Cascade)
   dog                Dog                     @relation(fields: [dogId], references: [id], onDelete: Cascade)
   medicationItems    StayMedicationItem[]
   medicationDoseLogs StayMedicationDoseLog[]
+  replacementCredit  ReplacementCredit?
+  scheduledForReplacementRequests ReplacementRequest[] @relation("ScheduledReplacementAttendance")
 
   @@index([tenantId, branchId, date])
   @@index([tenantId, branchId, date, status])
@@ -686,4 +702,61 @@ model NescauKnowledge {
   branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
+}
+
+model ReplacementCredit {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  branchId           String
+  dogId              String
+  tutorId            String
+  sourceAttendanceId String   @unique
+  referenceMonth     String
+  expiresAt          DateTime
+  reason             String?
+  status             String   @default("AVAILABLE")
+  grantedByUserId    String?
+  createdAt          DateTime @default(now())
+
+  tenant           Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch           Branch               @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  dog              Dog                  @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  tutor            Tutor                @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  sourceAttendance Attendance           @relation(fields: [sourceAttendanceId], references: [id], onDelete: Cascade)
+  grantedByUser    User?                @relation("GrantedReplacementCredits", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  requests         ReplacementRequest[]
+
+  @@index([tenantId, branchId, tutorId, status])
+  @@index([dogId, referenceMonth, status])
+}
+
+model ReplacementRequest {
+  id                    String    @id @default(cuid())
+  tenantId              String
+  branchId              String
+  creditId              String
+  dogId                 String
+  tutorId               String
+  requestedByUserId     String
+  requestedDate         String
+  tutorNote             String?
+  status                String    @default("PENDING")
+  adminNote             String?
+  reviewedByUserId      String?
+  reviewedAt            DateTime?
+  scheduledAttendanceId String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  tenant              Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch              Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  credit              ReplacementCredit @relation(fields: [creditId], references: [id], onDelete: Cascade)
+  dog                 Dog               @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  tutor               Tutor             @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  requestedByUser     User              @relation("RequestedReplacements", fields: [requestedByUserId], references: [id], onDelete: Cascade)
+  reviewedByUser      User?             @relation("ReviewedReplacements", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  scheduledAttendance Attendance?       @relation("ScheduledReplacementAttendance", fields: [scheduledAttendanceId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, branchId, status])
+  @@index([tutorId, status])
 }

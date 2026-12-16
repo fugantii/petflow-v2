@@ -15,10 +15,13 @@ import {
   Dog as DogIcon,
   FileText,
   MapPinCheck,
+  Pencil,
   Pill,
   Plus,
+  Sparkles,
   Sun,
   UserX,
+  X,
 } from "lucide-react";
 import type { AttendanceModality, AttendanceStatus } from "@prisma/client";
 import { markAbsentAction } from "@/app/actions/attendance-actions";
@@ -46,6 +49,10 @@ export interface PresenceItem {
   belongingsCount: number;
   checkoutBelongingsConfirmed: boolean;
   isCarryOverHotel?: boolean;
+  absenceJustified?: boolean;
+  absenceReason?: string | null;
+  replacementGranted?: boolean;
+  replacementCreditStatus?: string | null;
 }
 
 export interface PeriodDaySummary {
@@ -104,6 +111,13 @@ export function PresenceClient({
   const [checkoutAttendanceId, setCheckoutAttendanceId] = useState<
     string | null
   >(null);
+  const [absenceModalItem, setAbsenceModalItem] = useState<PresenceItem | null>(
+    null
+  );
+  const [absenceGrantReplacement, setAbsenceGrantReplacement] =
+    useState<boolean>(false);
+  const [absenceReason, setAbsenceReason] = useState<string>("");
+  const [absenceError, setAbsenceError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const presentItems = useMemo(
@@ -154,16 +168,39 @@ export function PresenceClient({
     router.push(`/dashboard/presenca?date=${nextDate}&view=${nextView}`);
   }
 
-  function handleMarkAbsent(item: PresenceItem) {
+  function openAbsenceModal(item: PresenceItem) {
+    setAbsenceModalItem(item);
+    setAbsenceGrantReplacement(
+      canManageOpsAdmin ? Boolean(item.replacementGranted) : false
+    );
+    setAbsenceReason(item.absenceReason ?? "");
+    setAbsenceError(null);
+  }
+
+  function handleSaveAbsence() {
+    if (!absenceModalItem) return;
+    if (absenceGrantReplacement && absenceReason.trim().length < 3) {
+      setAbsenceError(
+        "Informe o motivo da falta justificável (mínimo 3 caracteres)."
+      );
+      return;
+    }
+    setAbsenceError(null);
+    const targetItem = absenceModalItem;
     startTransition(async () => {
       const res = await markAbsentAction({
-        dogId: item.dogId,
+        dogId: targetItem.dogId,
         date: selectedDate,
-        modality: item.modality,
+        modality: targetItem.modality,
+        grantReplacement: absenceGrantReplacement,
+        absenceReason: absenceReason.trim() || undefined,
       });
       if (res.ok) {
         setFeedback(res.message);
+        setAbsenceModalItem(null);
         router.refresh();
+      } else {
+        setAbsenceError(res.message);
       }
     });
   }
@@ -714,12 +751,16 @@ export function PresenceClient({
                           className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                             item.modality === "HOTEL"
                               ? "bg-amber-100 text-amber-800"
-                              : "bg-[#FAF6F0] text-[#7C4A21]"
+                              : item.modality === "REPLACEMENT"
+                                ? "bg-sky-100 text-sky-900 border border-sky-200"
+                                : "bg-[#FAF6F0] text-[#7C4A21]"
                           }`}
                         >
                           {item.modality === "HOTEL"
                             ? "Reserva Hotel"
-                            : "Dia fixo"}
+                            : item.modality === "REPLACEMENT"
+                              ? "Reposição"
+                              : "Dia fixo"}
                         </span>
                       </div>
                       <p className="truncate text-xs text-[#6D4C41]">
@@ -731,7 +772,7 @@ export function PresenceClient({
                       <button
                         type="button"
                         disabled={isPending}
-                        onClick={() => handleMarkAbsent(item)}
+                        onClick={() => openAbsenceModal(item)}
                         className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-2.5 py-1.5 text-xs font-semibold text-[#6D4C41] hover:bg-[#EFE6DA] disabled:opacity-50"
                       >
                         <UserX className="h-3.5 w-3.5" />
@@ -752,23 +793,69 @@ export function PresenceClient({
 
           {/* Faltas registradas */}
           {absentItems.length > 0 ? (
-            <section className="space-y-2 border-t border-[#E6D9C8] pt-4">
+            <section className="space-y-3 border-t border-[#E6D9C8] pt-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-[#8D6E63]">
                 Faltas Registradas ({absentItems.length})
               </h3>
-              <div className="flex flex-wrap gap-2">
-                {absentItems.map((item) => (
-                  <Link
-                    key={item.key}
-                    href={`/dashboard/checkin?dogId=${item.dogId}&date=${selectedDate}`}
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#E6D9C8] bg-white px-3 py-1.5 text-xs text-[#6D4C41] hover:bg-[#FAF6F0]"
-                  >
-                    <span className="font-semibold text-[#3E2723]">
-                      {item.dogName}
-                    </span>
-                    <span>• Falta (clique para dar entrada)</span>
-                  </Link>
-                ))}
+              <div className="grid gap-2.5 md:grid-cols-2">
+                {absentItems.map((item) => {
+                  const canAdjust =
+                    canManageOpsAdmin &&
+                    item.replacementCreditStatus !== "RESERVED" &&
+                    item.replacementCreditStatus !== "USED";
+                  return (
+                    <div
+                      key={item.key}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6D9C8] bg-white px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/dashboard/checkin?dogId=${item.dogId}&date=${selectedDate}`}
+                            className="font-semibold text-[#3E2723] hover:underline"
+                          >
+                            {item.dogName}
+                          </Link>
+                          {item.replacementGranted ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                              <Sparkles className="h-3 w-3" />
+                              Falta Justificada • 1 crédito gerado
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full border border-[#E6D9C8] bg-[#FAF6F0] px-2 py-0.5 text-[11px] font-medium text-[#6D4C41]">
+                              Falta sem reposição
+                            </span>
+                          )}
+                        </div>
+                        {item.absenceReason ? (
+                          <p className="truncate text-[11px] text-[#6D4C41]">
+                            Motivo: {item.absenceReason}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {canAdjust ? (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => openAbsenceModal(item)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-2.5 py-1 text-[11px] font-semibold text-[#7C4A21] hover:bg-[#EFE6DA] disabled:opacity-50"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Ajustar
+                          </button>
+                        ) : null}
+                        <Link
+                          href={`/dashboard/checkin?dogId=${item.dogId}&date=${selectedDate}`}
+                          className="inline-flex items-center rounded-xl bg-[#7C4A21] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#653B19]"
+                        >
+                          Dar entrada
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           ) : null}
@@ -883,6 +970,157 @@ export function PresenceClient({
           router.refresh();
         }}
       />
+
+      {/* Modal de Registro de Falta */}
+      {absenceModalItem ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <div className="w-full max-w-lg rounded-3xl border border-[#E6D9C8] bg-[#FAF6F0] p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-[#3E2723]">
+                  Registrar Falta
+                </h3>
+                <p className="mt-0.5 text-xs text-[#6D4C41]">
+                  <strong className="text-[#3E2723]">
+                    {absenceModalItem.dogName}
+                  </strong>{" "}
+                  • Tutor: {absenceModalItem.tutorName || "Não informado"} •{" "}
+                  {formatDateBR(selectedDate)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAbsenceModalItem(null)}
+                className="cursor-pointer rounded-xl p-1.5 text-[#6D4C41] hover:bg-[#EFE6DA]"
+                aria-label="Fechar modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#6D4C41]">
+                Esta falta dá direito à reposição?
+              </p>
+
+              <div className="grid gap-2.5">
+                <button
+                  type="button"
+                  disabled={!canManageOpsAdmin}
+                  onClick={() => setAbsenceGrantReplacement(true)}
+                  className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition ${
+                    !canManageOpsAdmin
+                      ? "cursor-not-allowed border-[#E6D9C8] bg-white/60 opacity-60"
+                      : absenceGrantReplacement
+                        ? "cursor-pointer border-2 border-[#7C4A21] bg-white shadow-xs"
+                        : "cursor-pointer border-[#E6D9C8] bg-white hover:border-[#CBB8A0]"
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                      absenceGrantReplacement
+                        ? "border-[#7C4A21] bg-[#7C4A21]"
+                        : "border-[#CBB8A0] bg-white"
+                    }`}
+                  >
+                    {absenceGrantReplacement ? (
+                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                    ) : null}
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-semibold text-[#3E2723]">
+                      Sim — Falta justificável com direito à reposição
+                    </p>
+                    <p className="text-xs text-[#6D4C41]">
+                      Gera 1 crédito de reposição válido somente dentro do mês atual (até{" "}
+                      {selectedDate.slice(5, 7)}/{selectedDate.slice(0, 4)}).
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAbsenceGrantReplacement(false)}
+                  className={`flex w-full cursor-pointer items-start gap-3 rounded-2xl border p-3.5 text-left transition ${
+                    !absenceGrantReplacement
+                      ? "border-2 border-[#7C4A21] bg-white shadow-xs"
+                      : "border-[#E6D9C8] bg-white hover:border-[#CBB8A0]"
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                      !absenceGrantReplacement
+                        ? "border-[#7C4A21] bg-[#7C4A21]"
+                        : "border-[#CBB8A0] bg-white"
+                    }`}
+                  >
+                    {!absenceGrantReplacement ? (
+                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                    ) : null}
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-semibold text-[#3E2723]">
+                      Não — Falta comum (sem reposição)
+                    </p>
+                    <p className="text-xs text-[#6D4C41]">
+                      Registra apenas a ausência do dia sem gerar crédito.
+                    </p>
+                  </div>
+                </button>
+              </div>
+
+              {!canManageOpsAdmin ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+                  Apenas Coordenação/Admin pode conceder crédito de reposição.
+                </p>
+              ) : null}
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#3E2723]">
+                  Motivo / Observação{" "}
+                  {absenceGrantReplacement ? (
+                    <span className="text-red-600">*</span>
+                  ) : (
+                    <span className="font-normal text-[#6D4C41]">(opcional)</span>
+                  )}
+                </label>
+                <textarea
+                  rows={2}
+                  value={absenceReason}
+                  onChange={(e) => setAbsenceReason(e.target.value)}
+                  placeholder="Ex.: Atestado veterinário, Tutor avisou com antecedência, Viagem..."
+                  className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723] outline-none focus:border-[#7C4A21]"
+                />
+              </div>
+
+              {absenceError ? (
+                <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+                  {absenceError}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => setAbsenceModalItem(null)}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-4 py-2 text-xs font-semibold text-[#3E2723] hover:bg-[#EFE6DA]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={handleSaveAbsence}
+                className="cursor-pointer rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white hover:bg-[#653B19] disabled:opacity-50"
+              >
+                {isPending ? "Salvando..." : "Confirmar Falta"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

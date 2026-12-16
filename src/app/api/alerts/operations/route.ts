@@ -61,8 +61,10 @@ export async function GET() {
     latestUnreadTutorRow,
     pendingHotelCount,
     pendingBathCount,
+    pendingReplacementCount,
     latestPendingBathRow,
     latestPendingHotelRow,
+    latestPendingReplacementRow,
   ] = await Promise.all([
     prisma.branch.findFirst({
       where: { id: ctx.branchId, tenantId: ctx.tenantId },
@@ -155,6 +157,15 @@ export async function GET() {
         })
       : Promise.resolve(0),
     canManageOpsAdmin
+      ? prisma.replacementRequest.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+        })
+      : Promise.resolve(0),
+    canManageOpsAdmin
       ? prisma.bathAppointment.findFirst({
           where: {
             tenantId: ctx.tenantId,
@@ -185,6 +196,23 @@ export async function GET() {
             tutor: { select: { name: true } },
           },
           orderBy: { id: "desc" },
+        })
+      : Promise.resolve(null),
+    canManageOpsAdmin
+      ? prisma.replacementRequest.findFirst({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+          select: {
+            id: true,
+            requestedDate: true,
+            createdAt: true,
+            dog: { select: { name: true } },
+            tutor: { select: { name: true } },
+          },
+          orderBy: { createdAt: "desc" },
         })
       : Promise.resolve(null),
   ]);
@@ -310,7 +338,8 @@ export async function GET() {
     })
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-  const pendingOrdersCount = pendingHotelCount + pendingBathCount;
+  const pendingOrdersCount =
+    pendingHotelCount + pendingBathCount + pendingReplacementCount;
 
   const latestPendingBathRequest =
     canManageOpsAdmin && latestPendingBathRow
@@ -330,6 +359,17 @@ export async function GET() {
           dogName: latestPendingHotelRow.dog.name,
           tutorName: latestPendingHotelRow.tutor.name,
           checkInDate: latestPendingHotelRow.checkInDate.toISOString(),
+        }
+      : null;
+
+  const latestPendingReplacementRequest =
+    canManageOpsAdmin && latestPendingReplacementRow
+      ? {
+          id: latestPendingReplacementRow.id,
+          dogName: latestPendingReplacementRow.dog.name,
+          tutorName: latestPendingReplacementRow.tutor.name,
+          requestedDate: latestPendingReplacementRow.requestedDate,
+          createdAt: latestPendingReplacementRow.createdAt.toISOString(),
         }
       : null;
 
@@ -355,9 +395,11 @@ export async function GET() {
     latestUnreadTutorMessage,
     pendingHotelCount,
     pendingBathCount,
+    pendingReplacementCount,
     pendingOrdersCount,
     latestPendingBathRequest,
     latestPendingHotelReservation,
+    latestPendingReplacementRequest,
   });
   } catch (err) {
     console.error("Erro ao consultar alertas operacionais:", err);

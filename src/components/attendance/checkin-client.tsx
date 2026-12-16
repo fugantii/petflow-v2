@@ -48,6 +48,7 @@ export interface CheckinDogOption {
   allTutorNames: string;
   isExpectedToday: boolean;
   hasExpectedDaycareAttendance: boolean;
+  hasExpectedReplacementAttendance?: boolean;
   alreadyPresentToday: boolean;
   hotelReservation: {
     id: string;
@@ -282,6 +283,7 @@ function MedicationSlotCard({
 
 type ModalitySuggestionReason =
   | "HOTEL_RESERVATION"
+  | "APPROVED_REPLACEMENT"
   | "FIXED_DAYCARE"
   | "DEFAULT_HOTEL";
 
@@ -303,14 +305,19 @@ function resolveSuggestedModality(
     return { modality: "HOTEL", reason: "HOTEL_RESERVATION" };
   }
 
-  // Prioridade 2: Dia fixo hoje (America/Sao_Paulo) ou Attendance EXPECTED de creche
+  // Prioridade 2: Reposição aprovada para hoje
+  if (dog.hasExpectedReplacementAttendance) {
+    return { modality: "REPLACEMENT", reason: "APPROVED_REPLACEMENT" };
+  }
+
+  // Prioridade 3: Dia fixo hoje (America/Sao_Paulo) ou Attendance EXPECTED de creche
   const weekday = getWeekdayFromDateString(targetDate);
   const isFixedDayToday = dog.fixedWeekdays.includes(weekday);
   if (isFixedDayToday || dog.hasExpectedDaycareAttendance) {
     return { modality: "DAYCARE", reason: "FIXED_DAYCARE" };
   }
 
-  // Prioridade 3: Demais casos mantém padrão HOTEL
+  // Prioridade 4: Demais casos mantém padrão HOTEL
   return { modality: "HOTEL", reason: "DEFAULT_HOTEL" };
 }
 
@@ -862,6 +869,12 @@ export function CheckinClient({
                     modality === "HOTEL" ? (
                       <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-900">
                         Reserva de Hotel identificada para hoje — modalidade Hotel selecionada.
+                      </span>
+                    ) : null}
+                    {suggestionReason === "APPROVED_REPLACEMENT" &&
+                    modality === "REPLACEMENT" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-medium text-sky-900">
+                        Reposição aprovada para hoje
                       </span>
                     ) : null}
                   </div>
