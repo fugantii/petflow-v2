@@ -20,6 +20,7 @@ export const PLAN_OPTIONS: { value: PlanType; label: string }[] = [
 export const JOB_ROLES = [
   { id: "ADMIN", label: "Administrador" },
   { id: "MANAGER", label: "Gerente" },
+  { id: "ADMINISTRATIVE", label: "Administrativo" },
   { id: "VET", label: "Veterinário(a)" },
   { id: "MONITOR", label: "Monitor de Pátio" },
   { id: "BATHER", label: "Banhista / Tosador" },
@@ -28,6 +29,7 @@ export const JOB_ROLES = [
 export const JOB_ROLE_LABELS: Record<string, string> = {
   ADMIN: "Administrador",
   MANAGER: "Gerente",
+  ADMINISTRATIVE: "Administrativo",
   VET: "Veterinário(a)",
   MONITOR: "Monitor de Pátio",
   BATHER: "Banhista / Tosador",
@@ -80,7 +82,11 @@ export function canAccessCareTabs(
   isSuperAdmin = false
 ): boolean {
   if (isManagementRole(role, jobRoles, isSuperAdmin)) return true;
-  return jobRoles.includes("MONITOR") || jobRoles.includes("VET");
+  return (
+    jobRoles.includes("ADMINISTRATIVE") ||
+    jobRoles.includes("MONITOR") ||
+    jobRoles.includes("VET")
+  );
 }
 
 export function canAccessBaths(
@@ -90,6 +96,7 @@ export function canAccessBaths(
 ): boolean {
   if (isManagementRole(role, jobRoles, isSuperAdmin)) return true;
   return (
+    jobRoles.includes("ADMINISTRATIVE") ||
     jobRoles.includes("BATHER") ||
     jobRoles.includes("MONITOR") ||
     jobRoles.includes("VET")

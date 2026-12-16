@@ -4,7 +4,8 @@ import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { deriveRoleFromJobRoles, isManagementRole } from "@/lib/constants";
+import { deriveRoleFromJobRoles } from "@/lib/constants";
+import { canManageFinancialAndHR } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export interface TeamActionResult {
@@ -12,7 +13,14 @@ export interface TeamActionResult {
   message: string;
 }
 
-const VALID_JOB_ROLES = new Set(["ADMIN", "MANAGER", "VET", "MONITOR", "BATHER"]);
+const VALID_JOB_ROLES = new Set([
+  "ADMIN",
+  "MANAGER",
+  "ADMINISTRATIVE",
+  "VET",
+  "MONITOR",
+  "BATHER",
+]);
 
 const saveMemberSchema = z.object({
   id: z.string().optional(),
@@ -119,7 +127,7 @@ export async function saveTeamMemberAction(
   payload: z.infer<typeof saveMemberSchema>
 ): Promise<TeamActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para gerenciar a equipe." };
   }
 
@@ -346,7 +354,7 @@ export async function saveBranchAction(
   payload: z.input<typeof saveBranchSchema>
 ): Promise<TeamActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para gerenciar filiais." };
   }
 
@@ -487,7 +495,7 @@ export async function saveBranchPricingAction(
   payload: z.input<typeof saveBranchPricingSchema>
 ): Promise<TeamActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return {
       ok: false,
       message: "Sem permissão para atualizar a tabela de preços.",

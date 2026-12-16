@@ -5,6 +5,10 @@ import { revalidatePath } from "next/cache";
 import { UserRole } from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
+import {
+  CADASTRAL_FORBIDDEN_MESSAGE,
+  canManageCadastral,
+} from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export interface TutorActionResult {
@@ -39,8 +43,8 @@ export async function saveTutorAction(
   payload: z.infer<typeof saveTutorSchema>
 ): Promise<TutorActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (ctx.role === "TUTOR") {
-    return { ok: false, message: "Sem permissão para gerenciar tutores." };
+  if (!canManageCadastral(ctx)) {
+    return { ok: false, message: CADASTRAL_FORBIDDEN_MESSAGE };
   }
 
   const parsed = saveTutorSchema.safeParse(payload);
@@ -178,8 +182,8 @@ export async function addCoTutorAction(
   payload: z.infer<typeof addCoTutorSchema>
 ): Promise<TutorActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (ctx.role === "TUTOR") {
-    return { ok: false, message: "Sem permissão para gerenciar co-tutores." };
+  if (!canManageCadastral(ctx)) {
+    return { ok: false, message: CADASTRAL_FORBIDDEN_MESSAGE };
   }
 
   const parsed = addCoTutorSchema.safeParse(payload);
@@ -272,8 +276,8 @@ export async function removeCoTutorAction(
   coTutorId: string
 ): Promise<TutorActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (ctx.role === "TUTOR") {
-    return { ok: false, message: "Sem permissão para remover co-tutores." };
+  if (!canManageCadastral(ctx)) {
+    return { ok: false, message: CADASTRAL_FORBIDDEN_MESSAGE };
   }
 
   const existing = await prisma.coTutor.findFirst({

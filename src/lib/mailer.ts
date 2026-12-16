@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import nodemailer from "nodemailer";
@@ -8,12 +9,53 @@ export interface SendMailResult {
   error?: string;
 }
 
+export interface MailProviderInfo {
+  provider: "resend" | "gmail" | "none";
+  label: string;
+}
+
+export interface PresentationEmailRecipientResult {
+  email: string;
+  sent: boolean;
+  error?: string;
+}
+
+export interface SendPresentationMailResult extends SendMailResult {
+  provider: "resend" | "gmail" | "none";
+  results: PresentationEmailRecipientResult[];
+}
+
 export function getAppBaseUrl(): string {
   const raw =
     process.env.NEXT_PUBLIC_APP_URL ||
     process.env.AUTH_URL ||
     "http://localhost:3000";
   return raw.replace(/\/+$/, "");
+}
+
+export function getMailProviderInfo(): MailProviderInfo {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const emailFrom = process.env.EMAIL_FROM?.trim();
+  if (resendKey && emailFrom) {
+    return {
+      provider: "resend",
+      label: `Domínio Autenticado (Resend • ${emailFrom})`,
+    };
+  }
+
+  const gmailUser = process.env.GMAIL_USER?.trim();
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.trim();
+  if (gmailUser && gmailPass) {
+    return {
+      provider: "gmail",
+      label: `Gmail SMTP (${gmailUser})`,
+    };
+  }
+
+  return {
+    provider: "none",
+    label: "Nenhum provedor de e-mail configurado",
+  };
 }
 
 function createGmailTransporter() {
@@ -25,7 +67,8 @@ function createGmailTransporter() {
   }
 
   return {
-    from: `PetFlow <${user}>`,
+    from: `"Igor Fuganti — PetFlow" <${user}>`,
+    replyTo: process.env.EMAIL_REPLY_TO?.trim() || user,
     transporter: nodemailer.createTransport({
       service: "gmail",
       auth: {
@@ -34,6 +77,100 @@ function createGmailTransporter() {
       },
     }),
   };
+}
+
+async function sendSingleEmail(params: {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  attachments?: { filename: string; path: string }[];
+}): Promise<SendMailResult> {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const emailFrom = process.env.EMAIL_FROM?.trim();
+  const entityRefId = crypto.randomUUID();
+
+  if (resendKey && emailFrom) {
+    try {
+      const resendAttachments = (params.attachments ?? [])
+        .filter((att) => fs.existsSync(att.path))
+        .map((att) => ({
+          filename: att.filename,
+          content: fs.readFileSync(att.path).toString("base64"),
+        }));
+
+      const replyTo = process.env.EMAIL_REPLY_TO?.trim() || emailFrom;
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: emailFrom,
+          to: [params.to],
+          reply_to: replyTo,
+          subject: params.subject,
+          html: params.html,
+          text: params.text,
+          headers: {
+            "X-Entity-Ref-ID": entityRefId,
+          },
+          ...(resendAttachments.length > 0
+            ? { attachments: resendAttachments }
+            : {}),
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => "");
+        console.error("Erro na API Resend:", response.status, errBody);
+        return {
+          sent: false,
+          error: `Falha ao enviar via Resend (${response.status}).`,
+        };
+      }
+
+      return { sent: true };
+    } catch (err) {
+      console.error("Erro ao conectar na API Resend:", err);
+      return {
+        sent: false,
+        error: "Falha ao conectar no serviço de envio Resend.",
+      };
+    }
+  }
+
+  const setup = createGmailTransporter();
+  if (!setup) {
+    return {
+      sent: false,
+      error:
+        "Serviço de envio de e-mail não configurado no servidor (RESEND_API_KEY/EMAIL_FROM ou GMAIL_USER/GMAIL_APP_PASSWORD).",
+    };
+  }
+
+  try {
+    await setup.transporter.sendMail({
+      from: setup.from,
+      replyTo: setup.replyTo,
+      to: params.to,
+      subject: params.subject,
+      text: params.text,
+      html: params.html,
+      headers: {
+        "X-Entity-Ref-ID": entityRefId,
+      },
+      attachments: params.attachments,
+    });
+    return { sent: true };
+  } catch (err) {
+    console.error("Erro ao enviar e-mail via Gmail SMTP:", err);
+    return {
+      sent: false,
+      error: "Falha ao conectar no serviço de envio de e-mail.",
+    };
+  }
 }
 
 function buildEmailLayout(params: {
@@ -83,14 +220,6 @@ export async function sendInitialPasswordEmail(params: {
   tenantSlug: string;
   tempPassword: string;
 }): Promise<SendMailResult> {
-  const setup = createGmailTransporter();
-  if (!setup) {
-    return {
-      sent: false,
-      error: "Serviço de envio de e-mail não configurado no servidor.",
-    };
-  }
-
   const loginUrl = `${getAppBaseUrl()}/login/${params.tenantSlug}`;
   const safeName = escapeHtml(params.recipientName);
   const safeEmail = escapeHtml(params.to);
@@ -132,22 +261,12 @@ export async function sendInitialPasswordEmail(params: {
     "Recomendamos alterar sua senha após o acesso.",
   ].join("\n");
 
-  try {
-    await setup.transporter.sendMail({
-      from: setup.from,
-      to: params.to,
-      subject: `Acesso ao PetFlow — ${params.tenantName}`,
-      text,
-      html,
-    });
-    return { sent: true };
-  } catch (err) {
-    console.error("Erro ao enviar e-mail de senha inicial:", err);
-    return {
-      sent: false,
-      error: "Falha ao conectar no serviço de envio de e-mail.",
-    };
-  }
+  return sendSingleEmail({
+    to: params.to,
+    subject: `Acesso ao PetFlow — ${params.tenantName}`,
+    text,
+    html,
+  });
 }
 
 export async function sendPasswordResetEmail(params: {
@@ -156,14 +275,6 @@ export async function sendPasswordResetEmail(params: {
   tenantName: string;
   resetUrl: string;
 }): Promise<SendMailResult> {
-  const setup = createGmailTransporter();
-  if (!setup) {
-    return {
-      sent: false,
-      error: "Serviço de envio de e-mail não configurado no servidor.",
-    };
-  }
-
   const safeName = escapeHtml(params.recipientName);
   const safeUrl = escapeHtml(params.resetUrl);
 
@@ -195,22 +306,12 @@ export async function sendPasswordResetEmail(params: {
     params.resetUrl,
   ].join("\n");
 
-  try {
-    await setup.transporter.sendMail({
-      from: setup.from,
-      to: params.to,
-      subject: `Troca de Senha — ${params.tenantName} (PetFlow)`,
-      text,
-      html,
-    });
-    return { sent: true };
-  } catch (err) {
-    console.error("Erro ao enviar e-mail de troca de senha:", err);
-    return {
-      sent: false,
-      error: "Falha ao conectar no serviço de envio de e-mail.",
-    };
-  }
+  return sendSingleEmail({
+    to: params.to,
+    subject: `Troca de Senha — ${params.tenantName} (PetFlow)`,
+    text,
+    html,
+  });
 }
 
 export async function sendAdaptationApprovedEmail(params: {
@@ -220,14 +321,6 @@ export async function sendAdaptationApprovedEmail(params: {
   dogName: string;
   tenantSlug: string;
 }): Promise<SendMailResult> {
-  const setup = createGmailTransporter();
-  if (!setup) {
-    return {
-      sent: false,
-      error: "Serviço de envio de e-mail não configurado no servidor.",
-    };
-  }
-
   const portalUrl = `${getAppBaseUrl()}/login/${params.tenantSlug}`;
   const safeName = escapeHtml(params.recipientName);
   const safeDog = escapeHtml(params.dogName);
@@ -257,22 +350,12 @@ export async function sendAdaptationApprovedEmail(params: {
     `Acesse: ${portalUrl}`,
   ].join("\n");
 
-  try {
-    await setup.transporter.sendMail({
-      from: setup.from,
-      to: params.to,
-      subject: `Relatório de Adaptação Liberado (${params.dogName}) — ${params.tenantName}`,
-      text,
-      html,
-    });
-    return { sent: true };
-  } catch (err) {
-    console.error("Erro ao enviar e-mail de adaptação aprovada:", err);
-    return {
-      sent: false,
-      error: "Falha ao conectar no serviço de envio de e-mail.",
-    };
-  }
+  return sendSingleEmail({
+    to: params.to,
+    subject: `Relatório de Adaptação Liberado (${params.dogName}) — ${params.tenantName}`,
+    text,
+    html,
+  });
 }
 
 export async function sendPendingContractEmail(params: {
@@ -284,14 +367,6 @@ export async function sendPendingContractEmail(params: {
   isAddendum: boolean;
   monthlyAmountLabel: string;
 }): Promise<SendMailResult> {
-  const setup = createGmailTransporter();
-  if (!setup) {
-    return {
-      sent: false,
-      error: "Serviço de envio de e-mail não configurado no servidor.",
-    };
-  }
-
   const portalUrl = `${getAppBaseUrl()}/login/${params.tenantSlug}`;
   const safeName = escapeHtml(params.recipientName);
   const safeTitle = escapeHtml(params.contractTitle);
@@ -325,22 +400,12 @@ export async function sendPendingContractEmail(params: {
     `Acesse o Portal do Tutor: ${portalUrl}`,
   ].join("\n");
 
-  try {
-    await setup.transporter.sendMail({
-      from: setup.from,
-      to: params.to,
-      subject: `${docLabel} para Assinatura Digital — ${params.tenantName}`,
-      text,
-      html,
-    });
-    return { sent: true };
-  } catch (err) {
-    console.error("Erro ao enviar e-mail de contrato pendente:", err);
-    return {
-      sent: false,
-      error: "Falha ao conectar no serviço de envio de e-mail.",
-    };
-  }
+  return sendSingleEmail({
+    to: params.to,
+    subject: `${docLabel} para Assinatura Digital — ${params.tenantName}`,
+    text,
+    html,
+  });
 }
 
 export async function sendPresentationEmail(params: {
@@ -349,12 +414,15 @@ export async function sendPresentationEmail(params: {
   html: string;
   text: string;
   attachSpreadsheet: boolean;
-}): Promise<SendMailResult> {
-  const setup = createGmailTransporter();
-  if (!setup) {
+}): Promise<SendPresentationMailResult> {
+  const providerInfo = getMailProviderInfo();
+  if (providerInfo.provider === "none") {
     return {
       sent: false,
-      error: "Serviço de envio de e-mail não configurado no servidor (GMAIL_USER / GMAIL_APP_PASSWORD).",
+      provider: "none",
+      results: [],
+      error:
+        "Serviço de envio de e-mail não configurado no servidor (RESEND_API_KEY/EMAIL_FROM ou GMAIL_USER/GMAIL_APP_PASSWORD).",
     };
   }
 
@@ -372,21 +440,40 @@ export async function sendPresentationEmail(params: {
     }
   }
 
-  try {
-    await setup.transporter.sendMail({
-      from: setup.from,
-      to: params.to.join(", "),
+  const uniqueRecipients = Array.from(
+    new Set(params.to.map((e) => e.trim()).filter(Boolean))
+  );
+  const results: PresentationEmailRecipientResult[] = [];
+
+  for (const recipient of uniqueRecipients) {
+    const res = await sendSingleEmail({
+      to: recipient,
       subject: params.subject,
       text: params.text,
       html: params.html,
       attachments,
     });
-    return { sent: true };
-  } catch (err) {
-    console.error("Erro ao enviar e-mail de apresentação:", err);
-    return {
-      sent: false,
-      error: "Falha ao conectar no serviço de envio de e-mail.",
-    };
+    results.push({
+      email: recipient,
+      sent: res.sent,
+      ...(res.error ? { error: res.error } : {}),
+    });
   }
+
+  const anySent = results.some((r) => r.sent);
+  const failed = results.filter((r) => !r.sent);
+
+  return {
+    sent: anySent,
+    provider: providerInfo.provider,
+    results,
+    ...(failed.length > 0
+      ? {
+          error:
+            failed.length === results.length
+              ? failed[0]?.error ?? "Falha ao enviar e-mails."
+              : `Falha ao enviar para: ${failed.map((f) => f.email).join(", ")}`,
+        }
+      : {}),
+  };
 }

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { AttendanceModality, MedicationFormType } from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import {
   buildSaoPauloDateTime,
   enumerateDateRange,
@@ -726,8 +726,7 @@ export async function performCheckoutAction(
 
   const now = new Date();
   const canWaive =
-    Boolean(parsed.data.waiveLateFee) &&
-    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+    Boolean(parsed.data.waiveLateFee) && canManageOperationsAdmin(ctx);
   const lateEval = await evaluateCheckoutLateFee({
     tenantId,
     branchId,

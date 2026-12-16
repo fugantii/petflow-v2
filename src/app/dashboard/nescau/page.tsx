@@ -4,14 +4,14 @@ import {
   type NescauKnowledgeItem,
 } from "@/components/nescau/nescau-training-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageFinancialAndHR } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardNescauPage() {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     redirect("/dashboard");
   }
 

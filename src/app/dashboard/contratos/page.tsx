@@ -6,7 +6,7 @@ import {
   type PendingAdaptationItem,
 } from "@/components/contracts/contracts-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { sanitizeContractHtml } from "@/lib/html-security";
 import { extractBranchPricing } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function ContratosPage() {
   const ctx = await requireScopedAuthContext();
 
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     redirect("/dashboard");
   }
 

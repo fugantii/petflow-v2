@@ -109,7 +109,7 @@ export const ACCESS_CATEGORIES: {
   count: number;
 }[] = [
   { id: "admins", label: "Sócias & Admins (3)", count: 3 },
-  { id: "equipe", label: "Equipe Operacional (3)", count: 3 },
+  { id: "equipe", label: "Equipe Operacional & Admin (4)", count: 4 },
   {
     id: "tutores-contrato",
     label: "Tutores Contrato & Demo Viva (6)",
@@ -155,7 +155,18 @@ export const ACCESS_ACCOUNTS: AccessAccountItem[] = [
     testTag: "Medicação do Thor, vacinas e aprovação de adaptação",
   },
 
-  // Equipe Operacional (3)
+  // Equipe Operacional & Administrativo (4)
+  {
+    id: "coordenador",
+    category: "equipe",
+    name: "Fernanda (Coordenadora)",
+    roleOrDogs: "Administrativo (ADMINISTRATIVE)",
+    branch: "Paulo Franco + Camândulas",
+    email: "coordenador@happydog-homolog.com.br",
+    password: "Happy@2026",
+    testTag:
+      "Cadastra tutores e cães, opera Check-in, Pedidos e Contratos (sem Financeiro/RH)",
+  },
   {
     id: "monitor",
     category: "equipe",
@@ -164,7 +175,8 @@ export const ACCESS_ACCOUNTS: AccessAccountItem[] = [
     branch: "Paulo Franco + Camândulas",
     email: "monitor@happydog-homolog.com.br",
     password: "Happy@2026",
-    testTag: "Diário do Cão, Alimentação e Medicação (sem acesso financeiro)",
+    testTag:
+      "Diário do Cão, Alimentação e Medicação (não altera cadastros de tutores/cães)",
   },
   {
     id: "banho",
@@ -174,7 +186,8 @@ export const ACCESS_ACCOUNTS: AccessAccountItem[] = [
     branch: "Paulo Franco + Camândulas",
     email: "banho@happydog-homolog.com.br",
     password: "Happy@2026",
-    testTag: "Fila de banhos (Paçoca pendente) e chamada sincronizada na TV",
+    testTag:
+      "Fila de banhos (Paçoca pendente) e chamada na TV (não altera cadastros)",
   },
   {
     id: "tv",
@@ -293,7 +306,7 @@ export const ACCESS_ACCOUNTS: AccessAccountItem[] = [
 ];
 
 export interface RoleShowcaseItem {
-  id: "admin" | "tutor" | "tv" | "banhista" | "monitor";
+  id: "admin" | "coordenador" | "tutor" | "tv" | "banhista" | "monitor";
   label: string;
   title: string;
   subtitle: string;
@@ -320,6 +333,22 @@ export const ROLE_SHOWCASES: RoleShowcaseItem[] = [
       "Badges em tempo real no menu para Pedidos de Banho/Hotel e Mensagens de Tutores",
       "Troca instantânea entre HappyDog (Paulo Franco) e HappyDoguinhos (Camândulas)",
       "Acesso total a Contratos digitais, Financeiro, Livro-Caixa contábil e RH",
+    ],
+  },
+  {
+    id: "coordenador",
+    label: "Coordenador (Administrativo)",
+    title: "Recepção e coordenação com cadastros liberados e sigilo financeiro",
+    subtitle:
+      "Perfil Administrativo acumulável: gerencia tutores, cães, presença, pedidos, contratos e loja sem visualizar folha de pagamento nem financeiro das sócias.",
+    imageSrc: "/images/demo-tour/perfil-coordenador.jpg",
+    loginEmail: "coordenador@happydog-homolog.com.br",
+    loginPassword: "Happy@2026",
+    routeHint: "/dashboard/tutores",
+    benefits: [
+      "Cadastro completo de tutores, co-tutores, cães, dias fixos e contratos",
+      "Acesso a Check-in, Check-out, Pedidos, Loja/PDV e Mensagens de tutores",
+      "Isolamento rígido: Financeiro, RH & Folha e Equipe ficam 100% ocultos",
     ],
   },
   {

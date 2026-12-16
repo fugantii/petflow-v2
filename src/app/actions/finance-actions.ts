@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { ExpenseStatus, LedgerCategory, LedgerStatus } from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageFinancialAndHR } from "@/lib/permissions";
 import {
   calculateTutorMonthlyFee,
   extractBranchPricing,
@@ -28,7 +28,7 @@ export async function generateMonthlyLedgersAction(
   referenceMonth: string
 ): Promise<FinanceActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para gerar mensalidades." };
   }
 
@@ -203,7 +203,7 @@ export async function createManualLedgerAction(
   payload: z.input<typeof createManualLedgerSchema>
 ): Promise<FinanceActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para criar lançamentos." };
   }
 
@@ -269,7 +269,7 @@ export async function updateLedgerStatusAction(
   nextStatus: "PAID" | "WAIVED"
 ): Promise<FinanceActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para atualizar lançamentos." };
   }
 
@@ -327,7 +327,7 @@ export async function saveExpenseAction(
   payload: z.input<typeof saveExpenseSchema>
 ): Promise<FinanceActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para gerenciar despesas." };
   }
 
@@ -417,7 +417,7 @@ export async function markExpensePaidAction(
   expenseId: string
 ): Promise<FinanceActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para atualizar despesas." };
   }
 

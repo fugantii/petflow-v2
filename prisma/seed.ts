@@ -234,7 +234,7 @@ async function main() {
     },
   });
 
-  // 5. 6 Usuários Internos — Senha padrão: Happy@2026
+  // 5. 7 Usuários Internos — Senha padrão: Happy@2026
   const staffDefinitions = [
     {
       id: "seed-user-dany",
@@ -258,6 +258,14 @@ async function main() {
       email: "camila.vet@happydog-homolog.com.br",
       role: UserRole.TENANT_ADMIN,
       jobRoles: ["ADMIN", "VET"],
+      allowedBranchIds: [pauloFranco.id, camandulas.id],
+    },
+    {
+      id: "seed-user-coordenador",
+      name: "Fernanda (Coordenadora)",
+      email: "coordenador@happydog-homolog.com.br",
+      role: UserRole.STAFF,
+      jobRoles: ["ADMINISTRATIVE"],
       allowedBranchIds: [pauloFranco.id, camandulas.id],
     },
     {

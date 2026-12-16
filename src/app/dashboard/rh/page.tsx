@@ -4,7 +4,7 @@ import {
   type HrStaffMemberRow,
 } from "@/components/hr/hr-payroll-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageFinancialAndHR } from "@/lib/permissions";
 import { getSaoPauloCurrentMonthString } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 
@@ -17,7 +17,7 @@ export default async function RhFolhaPage({
 }) {
   const ctx = await requireScopedAuthContext();
 
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     redirect("/dashboard");
   }
 

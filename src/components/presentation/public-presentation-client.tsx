@@ -49,6 +49,7 @@ const HOMOLOG_LOGIN_URL =
 
 const ROLE_ICONS: Record<RoleShowcaseItem["id"], typeof ShieldCheck> = {
   admin: ShieldCheck,
+  coordenador: Users,
   tutor: Smartphone,
   tv: Tv,
   banhista: Bath,

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageFinancialAndHR } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export interface NescauActionResult {
@@ -64,7 +64,7 @@ export async function createNescauKnowledgeAction(
   payload: z.infer<typeof knowledgeSchema>
 ): Promise<NescauActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return {
       ok: false,
       message: "Apenas administradores e gerentes podem treinar a nescAU.",
@@ -104,7 +104,7 @@ export async function updateNescauKnowledgeAction(
   payload: z.infer<typeof knowledgeSchema>
 ): Promise<NescauActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return {
       ok: false,
       message: "Apenas administradores e gerentes podem editar regras da nescAU.",
@@ -153,7 +153,7 @@ export async function toggleNescauKnowledgeAction(
   isActive: boolean
 ): Promise<NescauActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para alterar este item." };
   }
 
@@ -182,7 +182,7 @@ export async function deleteNescauKnowledgeAction(
   id: string
 ): Promise<NescauActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para excluir este item." };
   }
 
@@ -205,7 +205,7 @@ export async function deleteNescauKnowledgeAction(
 
 export async function seedDefaultNescauKnowledgeAction(): Promise<NescauActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para carregar exemplos." };
   }
 

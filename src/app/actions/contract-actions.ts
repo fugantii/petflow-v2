@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { ContractType } from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { buildContractHtmlAndTitle } from "@/lib/contract-template";
 import {
   sendAdaptationApprovedEmail,
@@ -30,7 +30,7 @@ export async function approveAdaptationAction(
   attendanceId: string
 ): Promise<ContractActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return { ok: false, message: "Sem permissão para aprovar adaptações." };
   }
 
@@ -120,7 +120,7 @@ export async function generateContractAction(
   payload: z.input<typeof generateContractSchema>
 ): Promise<ContractActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return { ok: false, message: "Sem permissão para gerar contratos." };
   }
 
@@ -259,7 +259,7 @@ export async function cancelContractAction(
   contractId: string
 ): Promise<ContractActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return { ok: false, message: "Sem permissão para cancelar contratos." };
   }
 

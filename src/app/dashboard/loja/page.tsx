@@ -5,7 +5,7 @@ import {
   type StoreTutorOption,
 } from "@/components/store/store-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function LojaPage() {
   const ctx = await requireScopedAuthContext();
 
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     redirect("/dashboard");
   }
 

@@ -5,13 +5,20 @@ import {
   type DogTutorOption,
 } from "@/components/dashboard/dogs-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import {
+  canManageCadastral,
+  canManageOperationsAdmin,
+  canManageVaccines,
+} from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export default async function CaesPage() {
   const ctx = await requireScopedAuthContext();
   if (ctx.role === "TUTOR" && !ctx.isSuperAdmin) {
     redirect("/tutor");
+  }
+  if (!canManageVaccines(ctx)) {
+    redirect("/dashboard/presenca");
   }
 
   const [rawDogs, rawTutors, signedContracts] = await Promise.all([
@@ -92,12 +99,9 @@ export default async function CaesPage() {
   }));
 
   const tutorOptions: DogTutorOption[] = rawTutors;
-  const canManageContracts = isManagementRole(
-    ctx.role,
-    ctx.jobRoles,
-    ctx.isSuperAdmin
-  );
-  const canVerifyVet = ctx.jobRoles.includes("VET") || canManageContracts;
+  const canEditDogs = canManageCadastral(ctx);
+  const canManageContracts = canManageOperationsAdmin(ctx);
+  const canVerifyVet = canManageVaccines(ctx);
 
   return (
     <DogsClient
@@ -105,6 +109,7 @@ export default async function CaesPage() {
       tutorOptions={tutorOptions}
       canVerifyVet={canVerifyVet}
       canManageContracts={canManageContracts}
+      canEditDogs={canEditDogs}
     />
   );
 }

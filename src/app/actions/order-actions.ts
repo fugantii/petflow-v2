@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { normalizeTimeHHMM } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
 
@@ -21,7 +21,7 @@ export async function approveHotelReservationAction(
   payload: z.infer<typeof approveHotelSchema>
 ): Promise<OrderActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return { ok: false, message: "Sem permissão para aprovar reservas." };
   }
 
@@ -77,7 +77,7 @@ export async function rejectHotelReservationAction(
   reservationId: string
 ): Promise<OrderActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return { ok: false, message: "Sem permissão para recusar reservas." };
   }
 
@@ -115,7 +115,7 @@ export async function approveBathRequestAction(
   payload: z.infer<typeof approveBathSchema>
 ): Promise<OrderActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return { ok: false, message: "Sem permissão para aprovar banhos." };
   }
 
@@ -177,7 +177,7 @@ export async function rejectBathRequestAction(
   bathId: string
 ): Promise<OrderActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return { ok: false, message: "Sem permissão para recusar banhos." };
   }
 

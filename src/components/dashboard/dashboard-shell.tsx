@@ -24,9 +24,14 @@ import {
   canAccessBaths,
   canAccessCareTabs,
   isBatherOnlyRole,
-  isManagementRole,
 } from "@/lib/constants";
 import { formatDisplayGreetingName } from "@/lib/format";
+import {
+  canManageCadastral,
+  canManageFinancialAndHR,
+  canManageOperationsAdmin,
+  canManageVaccines,
+} from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 interface DashboardShellProps {
@@ -36,7 +41,8 @@ interface DashboardShellProps {
 
 export async function DashboardShell({ ctx, children }: DashboardShellProps) {
   const greetingName = formatDisplayGreetingName(ctx.name);
-  const canManage = isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+  const canOpsAdmin = canManageOperationsAdmin(ctx);
+  const canFinHR = canManageFinancialAndHR(ctx);
   const canCare = canAccessCareTabs(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
   const canBaths = canAccessBaths(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
   const isBatherOnly = isBatherOnlyRole(
@@ -44,14 +50,12 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
     ctx.jobRoles,
     ctx.isSuperAdmin
   );
-  const canViewTutors =
-    canManage ||
-    ctx.jobRoles.includes("VET") ||
-    ctx.jobRoles.includes("MONITOR");
+  const canViewTutors = canManageCadastral(ctx);
+  const canViewDogs = canManageVaccines(ctx);
 
   let pendingOrdersCount = 0;
   let unreadTutorMessagesCount = 0;
-  if (canManage && ctx.tenantId && ctx.branchId) {
+  if (canOpsAdmin && ctx.tenantId && ctx.branchId) {
     const [pendingHotel, pendingBaths, unreadMessages] = await Promise.all([
       prisma.hotelReservation.count({
         where: {
@@ -129,7 +133,7 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
           },
         ]
       : []),
-    ...(canManage
+    ...(canOpsAdmin
       ? [
           {
             href: "/dashboard/pedidos",
@@ -149,32 +153,44 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
           },
         ]
       : []),
-    ...(isBatherOnly
-      ? []
-      : [
+    ...(canViewDogs
+      ? [
           {
             href: "/dashboard/caes",
             label: "Cães & Vacinas",
             iconKey: "dogs" as const,
           },
-        ]),
-    ...(canManage
+        ]
+      : []),
+    ...(canOpsAdmin
       ? [
           {
             href: "/dashboard/contratos",
             label: "Contratos",
             iconKey: "contracts" as const,
           },
+        ]
+      : []),
+    ...(canFinHR
+      ? [
           {
             href: "/dashboard/financeiro",
             label: "Financeiro",
             iconKey: "finance" as const,
           },
+        ]
+      : []),
+    ...(canOpsAdmin
+      ? [
           {
             href: "/dashboard/loja",
             label: "Loja / Vendas",
             iconKey: "store" as const,
           },
+        ]
+      : []),
+    ...(canFinHR
+      ? [
           {
             href: "/dashboard/rh",
             label: "RH & Folha",
@@ -182,14 +198,18 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
           },
         ]
       : []),
-    ...(ctx.role !== "TUTOR"
+    ...(canOpsAdmin
       ? [
           {
             href: "/dashboard/mensagens",
             label: "Mensagens",
             iconKey: "messages" as const,
-            badgeCount: canManage ? unreadTutorMessagesCount : undefined,
+            badgeCount: unreadTutorMessagesCount,
           },
+        ]
+      : []),
+    ...(ctx.role !== "TUTOR"
+      ? [
           {
             href: "/dashboard/recados",
             label: "Recados da Gestão",
@@ -202,7 +222,7 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
           },
         ]
       : []),
-    ...(canManage
+    ...(canFinHR
       ? [
           {
             href: "/dashboard/nescau",
@@ -364,7 +384,7 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
   const mobileNav = <DashboardNav items={navItems} variant="mobile" />;
 
   const alertMonitor =
-    ctx.tenantId && ctx.branchId && ctx.role !== "TUTOR" && (canCare || canManage) ? (
+    ctx.tenantId && ctx.branchId && ctx.role !== "TUTOR" && (canCare || canOpsAdmin) ? (
       <MedicationAndMealAlertMonitor branchId={ctx.branchId} />
     ) : null;
 

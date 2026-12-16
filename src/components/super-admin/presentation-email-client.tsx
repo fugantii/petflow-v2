@@ -11,10 +11,13 @@ import {
   Loader2,
   Mail,
   Send,
+  ShieldCheck,
 } from "lucide-react";
+import type { MailProviderInfo } from "@/lib/mailer";
 
 interface PresentationEmailClientProps {
   appBaseUrl: string;
+  mailProviderInfo: MailProviderInfo;
 }
 
 function buildDefaultHtml(appBaseUrl: string): string {
@@ -64,7 +67,7 @@ function buildDefaultHtml(appBaseUrl: string): string {
             <li><strong>Dra. Camila:</strong> camila.vet@happydog-homolog.com.br</li>
           </ul>
           <p style="margin:0;font-size:12px;color:#6D4C41;">
-            Em anexo enviamos a planilha completa (<strong>acessos-happydog-homolog.xlsx</strong>) com os logins da equipe (Monitor, Banho, Modo TV) e os 10 tutores de demonstração.
+            Em anexo enviamos a planilha completa (<strong>acessos-happydog-homolog.xlsx</strong>) com os logins da equipe — incluindo o novo acesso de <strong>Coordenador (Administrativo)</strong> (<code>coordenador@happydog-homolog.com.br</code>), Monitor, Banho e Modo TV — e os 10 tutores de demonstração.
           </p>
         </div>
 
@@ -109,7 +112,7 @@ function buildDefaultText(appBaseUrl: string): string {
     "- Teila: teila@happydog-homolog.com.br",
     "- Dra. Camila: camila.vet@happydog-homolog.com.br",
     "",
-    "Segue em anexo a planilha completa (acessos-happydog-homolog.xlsx) com todos os perfis (equipe, TV do pátio, banho e os 10 tutores de exemplo).",
+    "Segue em anexo a planilha completa (acessos-happydog-homolog.xlsx) com todos os perfis — incluindo o novo acesso de Coordenador (Administrativo): coordenador@happydog-homolog.com.br — além de Monitor, Banho, TV do pátio e os 10 tutores de exemplo.",
     "",
     "Destaques para testar em poucos minutos:",
     "• Hotel vs Creche com identificação visual imediata",
@@ -126,6 +129,7 @@ function buildDefaultText(appBaseUrl: string): string {
 
 export function PresentationEmailClient({
   appBaseUrl,
+  mailProviderInfo,
 }: PresentationEmailClientProps) {
   const [recipients, setRecipients] = useState("");
   const [subject, setSubject] = useState(
@@ -301,8 +305,32 @@ export function PresentationEmailClient({
                   <span className="block text-[#6D4C41]">
                     Arquivo: acessos-happydog-homolog.xlsx
                   </span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-[#6D4C41]">
+                    Para filtros corporativos muito restritivos, você pode desmarcar o anexo — o link para download da planilha já está incluído na página de apresentação.
+                  </span>
                 </span>
               </label>
+
+              <div className="rounded-xl border border-[#E6D9C8] bg-[#FAF6F0]/70 p-3.5 text-xs text-[#3E2723]">
+                <div className="flex items-center gap-2 font-bold text-[#7C4A21]">
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  <span>Status Anti-Spam &amp; Entregabilidade</span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[#6D4C41]">
+                  Provedor ativo:{" "}
+                  <strong className="text-[#3E2723]">
+                    {mailProviderInfo.provider === "resend"
+                      ? "Domínio Autenticado (Resend)"
+                      : mailProviderInfo.provider === "gmail"
+                        ? "Gmail SMTP"
+                        : "Não configurado"}
+                  </strong>{" "}
+                  ({mailProviderInfo.label}).
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#6D4C41]">
+                  O envio é realizado <strong>individualmente por destinatário</strong> (1 e-mail por vez, sem expor lista em Cópia/To), com Reply-To, versão texto puro e identificador único por mensagem.
+                </p>
+              </div>
 
               <div className="space-y-2.5 pt-2">
                 <button
@@ -313,12 +341,16 @@ export function PresentationEmailClient({
                   {isSending ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Enviando via Gmail SMTP...
+                      Enviando individualmente...
                     </>
                   ) : (
                     <>
                       <Send className="h-4 w-4" />
-                      Enviar E-mail Agora (via Gmail SMTP)
+                      Enviar E-mail Agora (
+                      {mailProviderInfo.provider === "resend"
+                        ? "via Resend"
+                        : "via Gmail SMTP"}
+                      )
                     </>
                   )}
                 </button>

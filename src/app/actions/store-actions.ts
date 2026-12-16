@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { getSaoPauloCurrentMonthString, roundCurrency } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 
@@ -28,7 +28,7 @@ export async function saveStoreProductAction(
   payload: z.input<typeof saveProductSchema>
 ): Promise<StoreActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return { ok: false, message: "Sem permissão para gerenciar produtos." };
   }
 
@@ -105,7 +105,7 @@ export async function completeStoreSaleAction(
   payload: z.input<typeof completeSaleSchema>
 ): Promise<StoreActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return { ok: false, message: "Sem permissão para registrar vendas." };
   }
 

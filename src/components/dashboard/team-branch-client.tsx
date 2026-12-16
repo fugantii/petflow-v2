@@ -79,6 +79,7 @@ interface TeamBranchClientProps {
 const JOB_ROLE_BADGE_CLASS: Record<string, string> = {
   ADMIN: "bg-[#7C4A21] text-white",
   MANAGER: "bg-[#EFE6DA] text-[#5D3718]",
+  ADMINISTRATIVE: "bg-[#ECE8F6] text-[#433878] border border-[#D8D0EC]",
   VET: "bg-[#E6F3EE] text-[#1E6B52]",
   MONITOR: "bg-[#EEF2FB] text-[#2F4B8F]",
   BATHER: "bg-[#FDF2EA] text-[#9A4B16]",

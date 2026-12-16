@@ -4,7 +4,12 @@ import { revalidatePath } from "next/cache";
 import { DogSize } from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import {
+  CADASTRAL_FORBIDDEN_MESSAGE,
+  canManageCadastral,
+  canManageOperationsAdmin,
+  canManageVaccines,
+} from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
   ALLOWED_IMAGE_MIMES,
@@ -54,8 +59,8 @@ export async function saveDogAction(
   payload: z.infer<typeof saveDogSchema>
 ): Promise<DogActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (ctx.role === "TUTOR") {
-    return { ok: false, message: "Sem permissão para gerenciar cães." };
+  if (!canManageCadastral(ctx)) {
+    return { ok: false, message: CADASTRAL_FORBIDDEN_MESSAGE };
   }
 
   const parsed = saveDogSchema.safeParse(payload);
@@ -194,10 +199,7 @@ export async function saveDogAction(
   });
 
   let addendumOffer: DogActionResult["addendumOffer"] = null;
-  if (
-    fixedWeekdaysChanged &&
-    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)
-  ) {
+  if (fixedWeekdaysChanged && canManageOperationsAdmin(ctx)) {
     const signedContract = await prisma.contract.findFirst({
       where: {
         tenantId,
@@ -235,8 +237,12 @@ export async function addVaccineRecordAction(
   payload: z.infer<typeof addVaccineSchema>
 ): Promise<DogActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (ctx.role === "TUTOR") {
-    return { ok: false, message: "Sem permissão para lançar vacinas." };
+  if (!canManageVaccines(ctx)) {
+    return {
+      ok: false,
+      message:
+        "Apenas perfis Administrativo, Veterinário(a), Gerente ou Administrador podem lançar vacinas.",
+    };
   }
 
   const parsed = addVaccineSchema.safeParse(payload);
@@ -270,9 +276,7 @@ export async function addVaccineRecordAction(
     return { ok: false, message: "Cão não encontrado nesta filial." };
   }
 
-  const canVerifyAsVet =
-    ctx.jobRoles.includes("VET") ||
-    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+  const canVerifyAsVet = canManageVaccines(ctx);
 
   const appliedAt = new Date(`${data.appliedAt}T12:00:00Z`);
   const expiresAt = new Date(`${data.expiresAt}T12:00:00Z`);
@@ -303,9 +307,7 @@ export async function toggleVaccineVetVerificationAction(
   verified: boolean
 ): Promise<DogActionResult> {
   const ctx = await requireScopedAuthContext();
-  const canVerifyAsVet =
-    ctx.jobRoles.includes("VET") ||
-    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+  const canVerifyAsVet = canManageVaccines(ctx);
 
   if (!canVerifyAsVet) {
     return {
@@ -346,8 +348,12 @@ export async function deleteVaccineRecordAction(
   vaccineId: string
 ): Promise<DogActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (ctx.role === "TUTOR") {
-    return { ok: false, message: "Sem permissão para remover vacinas." };
+  if (!canManageVaccines(ctx)) {
+    return {
+      ok: false,
+      message:
+        "Apenas perfis Administrativo, Veterinário(a), Gerente ou Administrador podem remover vacinas.",
+    };
   }
 
   const record = await prisma.vaccineRecord.findFirst({

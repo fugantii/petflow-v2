@@ -70,6 +70,7 @@ interface DogsClientProps {
   tutorOptions: DogTutorOption[];
   canVerifyVet: boolean;
   canManageContracts?: boolean;
+  canEditDogs?: boolean;
 }
 
 export function DogsClient({
@@ -77,6 +78,7 @@ export function DogsClient({
   tutorOptions,
   canVerifyVet,
   canManageContracts = false,
+  canEditDogs = true,
 }: DogsClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -287,15 +289,17 @@ export function DogsClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openNewDogModal}
-          disabled={tutorOptions.length === 0}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#7C4A21] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#653B19] disabled:opacity-50"
-        >
-          <Plus className="h-4 w-4" />
-          Novo Cão
-        </button>
+        {canEditDogs ? (
+          <button
+            type="button"
+            onClick={openNewDogModal}
+            disabled={tutorOptions.length === 0}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#7C4A21] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#653B19] disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" />
+            Novo Cão
+          </button>
+        ) : null}
       </div>
 
       {tutorOptions.length === 0 ? (
@@ -445,14 +449,16 @@ export function DogsClient({
                       <Syringe className="h-3.5 w-3.5 text-[#7C4A21]" />
                       Vacinas ({dog.vaccines.length})
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => openEditDogModal(dog)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3E2723] hover:bg-[#FAF6F0]"
-                    >
-                      <Edit3 className="h-3.5 w-3.5 text-[#7C4A21]" />
-                      Editar
-                    </button>
+                    {canEditDogs ? (
+                      <button
+                        type="button"
+                        onClick={() => openEditDogModal(dog)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DFD2C0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3E2723] hover:bg-[#FAF6F0]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5 text-[#7C4A21]" />
+                        Editar
+                      </button>
+                    ) : null}
                   </div>
                 </div>
 

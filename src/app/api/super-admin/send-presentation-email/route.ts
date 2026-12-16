@@ -73,13 +73,25 @@ export async function POST(request: Request) {
 
   if (!result.sent) {
     return NextResponse.json(
-      { error: result.error ?? "Não foi possível enviar o e-mail." },
+      {
+        error: result.error ?? "Não foi possível enviar o e-mail.",
+        results: result.results,
+        provider: result.provider,
+      },
       { status: 500 }
     );
   }
 
+  const sentCount = result.results.filter((r) => r.sent).length;
+  const failedEmails = result.results.filter((r) => !r.sent).map((r) => r.email);
+
   return NextResponse.json({
     ok: true,
-    message: `E-mail de apresentação enviado com sucesso para ${emails.join(", ")}.`,
+    provider: result.provider,
+    results: result.results,
+    message:
+      failedEmails.length > 0
+        ? `Enviado individualmente para ${sentCount} de ${result.results.length} destinatário(s). Falha em: ${failedEmails.join(", ")}.`
+        : `E-mail de apresentação enviado individualmente com sucesso para ${result.results.map((r) => r.email).join(", ")}.`,
   });
 }

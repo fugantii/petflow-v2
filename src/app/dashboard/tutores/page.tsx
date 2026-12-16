@@ -4,19 +4,14 @@ import {
   type TutorListItem,
 } from "@/components/dashboard/tutors-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageCadastral, canResetUserPasswords } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export default async function TutoresPage() {
   const ctx = await requireScopedAuthContext();
 
-  const canViewTutors =
-    isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin) ||
-    ctx.jobRoles.includes("VET") ||
-    ctx.jobRoles.includes("MONITOR");
-
-  if (!canViewTutors) {
-    redirect("/dashboard");
+  if (!canManageCadastral(ctx)) {
+    redirect("/dashboard/presenca");
   }
 
   const rawTutors = await prisma.tutor.findMany({
@@ -35,8 +30,7 @@ export default async function TutoresPage() {
     },
   });
 
-  const canManagePasswords =
-    ctx.role === "TENANT_ADMIN" || (ctx.isSuperAdmin && ctx.isSupportMode);
+  const canManagePasswords = canResetUserPasswords(ctx);
 
   const tutors: TutorListItem[] = rawTutors.map((t) => ({
     id: t.id,

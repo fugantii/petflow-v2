@@ -5,7 +5,7 @@ import {
   type HotelOrderItem,
 } from "@/components/orders/orders-client";
 import { requireAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export default async function PedidosPage({
   if (ctx.role === "TUTOR") {
     redirect("/tutor");
   }
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     redirect("/dashboard");
   }
 

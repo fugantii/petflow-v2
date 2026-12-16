@@ -5,13 +5,13 @@ import {
   type TeamMemberItem,
 } from "@/components/dashboard/team-branch-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageFinancialAndHR, canResetUserPasswords } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export default async function EquipePage() {
   const ctx = await requireScopedAuthContext();
 
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     redirect("/dashboard");
   }
 
@@ -65,8 +65,7 @@ export default async function EquipePage() {
     maxHotelCapacity: b.maxHotelCapacity,
   }));
 
-  const canManagePasswords =
-    ctx.role === "TENANT_ADMIN" || (ctx.isSuperAdmin && ctx.isSupportMode);
+  const canManagePasswords = canResetUserPasswords(ctx);
 
   return (
     <TeamBranchClient

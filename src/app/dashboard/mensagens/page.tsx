@@ -6,7 +6,7 @@ import {
   type MessagesTutorSummary,
 } from "@/components/messages/messages-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export default async function DashboardMensagensPage({
 
   const resolvedSearchParams = searchParams ? await searchParams : {};
   const initialTutorId = resolvedSearchParams.tutorId ?? null;
-  const canManage = isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+  const canManage = canManageOperationsAdmin(ctx);
 
   const [rawTutors, rawDirectMessages, rawAnnouncements] = await Promise.all([
     prisma.tutor.findMany({

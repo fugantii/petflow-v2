@@ -6,7 +6,7 @@ import {
   requireAuthContext,
   requireScopedAuthContext,
 } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
   ALLOWED_IMAGE_MIMES,
@@ -138,7 +138,7 @@ export async function publishAnnouncementAction(
   payload: z.infer<typeof announcementOrNoteSchema>
 ): Promise<MessageActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageOperationsAdmin(ctx)) {
     return {
       ok: false,
       message: "Apenas administradores e gerentes podem publicar avisos gerais.",
@@ -239,7 +239,7 @@ export async function deleteBoardMessageAction(
     return { ok: false, message: "Mensagem não encontrada nesta filial." };
   }
 
-  const canManage = isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+  const canManage = canManageOperationsAdmin(ctx);
   if (!canManage && existing.senderUserId !== ctx.userId) {
     return {
       ok: false,

@@ -5,7 +5,8 @@ import {
   type BathDogOption,
 } from "@/components/baths/baths-client";
 import { requireAuthContext } from "@/lib/auth-context";
-import { canAccessBaths, isManagementRole } from "@/lib/constants";
+import { canAccessBaths } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { getSaoPauloTodayDateString } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
 
@@ -119,11 +120,7 @@ export default async function BanhosPage({
       dogs={dogs}
       appointments={appointments}
       pendingRequestsCount={pendingRequestsCount}
-      canManageOrders={isManagementRole(
-        ctx.role,
-        ctx.jobRoles,
-        ctx.isSuperAdmin
-      )}
+      canManageOrders={canManageOperationsAdmin(ctx)}
     />
   );
 }

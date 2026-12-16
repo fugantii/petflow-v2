@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { PayrollStatus } from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageFinancialAndHR } from "@/lib/permissions";
 import { roundCurrency } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
 import {
@@ -36,7 +36,7 @@ export async function saveStaffPayrollAction(
   payload: z.input<typeof savePayrollSchema>
 ): Promise<PayrollActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return {
       ok: false,
       message: "Sem permissão para gerenciar folha de pagamento.",
@@ -145,7 +145,7 @@ export async function markPayrollPaidAction(
   payrollId: string
 ): Promise<PayrollActionResult> {
   const ctx = await requireScopedAuthContext();
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     return { ok: false, message: "Sem permissão para confirmar pagamentos." };
   }
 

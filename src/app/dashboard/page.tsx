@@ -10,7 +10,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { requireAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { getSaoPauloTodayDateString } from "@/lib/date";
 import {
   formatCurrencyBRL,
@@ -55,7 +55,7 @@ export default async function DashboardPage() {
   const currentMonth = getSaoPauloCurrentMonthString(now);
   const { start, end } = getMonthDateBoundsSP(currentMonth);
   const expiringThreshold = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-  const canManage = isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin);
+  const canManage = canManageOperationsAdmin(ctx);
 
   const [
     presentCount,

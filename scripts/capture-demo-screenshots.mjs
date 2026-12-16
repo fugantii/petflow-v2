@@ -146,8 +146,8 @@ async function main() {
       await waitForPageReady(page);
       await saveShot(page, "func-medicacao.jpg");
 
-      // func-equipe-rh.jpg
-      await page.goto(`${BASE_URL}/dashboard/rh`, {
+      // func-equipe-rh.jpg (Equipe & Filiais com nova função Administrativo e Fernanda)
+      await page.goto(`${BASE_URL}/dashboard/equipe`, {
         waitUntil: "networkidle",
       });
       await waitForPageReady(page);
@@ -222,7 +222,19 @@ async function main() {
       await context.close();
     }
 
-    console.log("Todos os 16 screenshots foram capturados com sucesso!");
+    // 6. Perfil Coordenador / Administrativo (Fernanda)
+    {
+      const { context, page } = await loginAndOpen(browser, {
+        email: "coordenador@happydog-homolog.com.br",
+        password: "Happy@2026",
+        url: "/dashboard/tutores",
+        viewport: { width: 1440, height: 900 },
+      });
+      await saveShot(page, "perfil-coordenador.jpg");
+      await context.close();
+    }
+
+    console.log("Todos os 17 screenshots foram capturados com sucesso!");
   } finally {
     await browser.close();
   }

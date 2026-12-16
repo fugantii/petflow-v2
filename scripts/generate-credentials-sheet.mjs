@@ -39,6 +39,16 @@ const STAFF_ROWS = [
       "Prontuário de medicações (dose do Thor — Apoquel 16mg), carteirinha de vacinas e aprovação de relatórios de adaptação.",
   },
   {
+    perfil: "Coordenador / Administrativo (STAFF / ADMINISTRATIVE)",
+    nome: "Fernanda (Coordenadora)",
+    unidade: "Paulo Franco + Camândulas",
+    email: "coordenador@happydog-homolog.com.br",
+    senha: "Happy@2026",
+    url: LOGIN_URL,
+    testar:
+      "Gerencia cadastros de Tutores e Cães, Presença, Check-in/Check-out, Pedidos, Contratos, Loja/PDV e Mensagens — sem acessar Financeiro, RH/Folha ou Equipe.",
+  },
+  {
     perfil: "Monitor de Pátio (STAFF / MONITOR)",
     nome: "Lucas (Monitor)",
     unidade: "Paulo Franco + Camândulas",
@@ -46,7 +56,7 @@ const STAFF_ROWS = [
     senha: "Happy@2026",
     url: LOGIN_URL,
     testar:
-      "Diário do Cão (refeições, fezes, comportamento), Alimentação por horário, Medicação e visão operacional sem acesso financeiro.",
+      "Diário do Cão (refeições, fezes, comportamento), Alimentação por horário e Medicação. Não pode alterar cadastros de cães nem tutores e não acessa Financeiro.",
   },
   {
     perfil: "Banhista (STAFF / BATHER)",
@@ -56,7 +66,7 @@ const STAFF_ROWS = [
     senha: "Happy@2026",
     url: LOGIN_URL,
     testar:
-      "Fila de banhos do dia (Paçoca solicitado, Maya concluído), chamada para a TV do pátio e conclusão de banho.",
+      "Fila de banhos do dia (Paçoca solicitado, Maya concluído), chamada para a TV do pátio e conclusão de banho. Não pode alterar cadastros de cães nem tutores.",
   },
   {
     perfil: "Modo TV do Pátio (STAFF / TV)",

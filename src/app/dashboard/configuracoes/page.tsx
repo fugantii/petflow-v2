@@ -2,13 +2,13 @@ import { redirect } from "next/navigation";
 import { BranchSettingsClient } from "@/components/dashboard/branch-settings-client";
 import type { BranchItem } from "@/components/dashboard/team-branch-client";
 import { requireScopedAuthContext } from "@/lib/auth-context";
-import { isManagementRole } from "@/lib/constants";
+import { canManageFinancialAndHR } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export default async function ConfiguracoesPage() {
   const ctx = await requireScopedAuthContext();
 
-  if (!isManagementRole(ctx.role, ctx.jobRoles, ctx.isSuperAdmin)) {
+  if (!canManageFinancialAndHR(ctx)) {
     redirect("/dashboard");
   }
 
