@@ -6,6 +6,7 @@ declare module "next-auth" {
     user: {
       id: string;
       tenantId: string | null;
+      tenantSlug?: string | null;
       role: UserRole;
       jobRoles: string[];
       allowedBranchIds: string[];
@@ -16,6 +17,7 @@ declare module "next-auth" {
   interface User {
     id: string;
     tenantId: string | null;
+    tenantSlug?: string | null;
     role: UserRole;
     jobRoles: string[];
     allowedBranchIds: string[];
@@ -27,6 +29,7 @@ declare module "@auth/core/jwt" {
   interface JWT {
     id: string;
     tenantId: string | null;
+    tenantSlug?: string | null;
     role: UserRole;
     jobRoles: string[];
     allowedBranchIds: string[];

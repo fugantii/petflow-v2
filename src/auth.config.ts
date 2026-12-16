@@ -55,6 +55,7 @@ export const authConfig: NextAuthConfig = {
       if (user) {
         token.id = user.id as string;
         token.tenantId = user.tenantId ?? null;
+        token.tenantSlug = user.tenantSlug ?? null;
         token.role = user.role;
         token.jobRoles = user.jobRoles ?? [];
         token.allowedBranchIds = user.allowedBranchIds ?? [];
@@ -66,6 +67,7 @@ export const authConfig: NextAuthConfig = {
       if (session.user) {
         session.user.id = token.id as string;
         session.user.tenantId = (token.tenantId as string | null) ?? null;
+        session.user.tenantSlug = (token.tenantSlug as string | null) ?? null;
         session.user.role = token.role as UserRole;
         session.user.jobRoles = (token.jobRoles as string[]) ?? [];
         session.user.allowedBranchIds = (token.allowedBranchIds as string[]) ?? [];

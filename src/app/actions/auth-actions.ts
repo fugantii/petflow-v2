@@ -5,7 +5,7 @@ import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
-import { signIn, signOut } from "@/auth";
+import { auth, signIn, signOut } from "@/auth";
 import {
   ACTIVE_BRANCH_COOKIE,
   SUPPORT_BRANCH_COOKIE,
@@ -75,11 +75,30 @@ export async function loginAction(
 }
 
 export async function logoutAction() {
+  const session = await auth();
   const cookieStore = await cookies();
   cookieStore.delete(SUPPORT_TENANT_COOKIE);
   cookieStore.delete(SUPPORT_BRANCH_COOKIE);
   cookieStore.delete(ACTIVE_BRANCH_COOKIE);
-  await signOut({ redirectTo: "/login" });
+
+  let redirectTo = "/login";
+
+  if (session?.user && session.user.role !== "SUPER_ADMIN") {
+    let slug = session.user.tenantSlug ?? null;
+    if (!slug && session.user.tenantId) {
+      const tenant = await prisma.tenant.findUnique({
+        where: { id: session.user.tenantId },
+        select: { slug: true },
+      });
+      slug = tenant?.slug ?? null;
+    }
+
+    if (slug && /^[a-z0-9-]+$/.test(slug)) {
+      redirectTo = `/login/${slug}`;
+    }
+  }
+
+  await signOut({ redirectTo });
 }
 
 export async function setActiveBranchAction(branchId: string) {

@@ -78,6 +78,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           name: user.name,
           email: user.email,
           tenantId: user.tenantId,
+          tenantSlug: user.tenant?.slug ?? null,
           role: user.role,
           jobRoles: user.jobRoles,
           allowedBranchIds: user.allowedBranchIds,
