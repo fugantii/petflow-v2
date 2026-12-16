@@ -4,13 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Building2,
-  CheckCircle2,
   Clock,
-  Crosshair,
   Edit3,
-  ExternalLink,
   HeartHandshake,
-  MapPin,
   Plus,
   ShieldCheck,
   Users,
@@ -21,11 +17,6 @@ import {
   saveBranchAction,
   saveTeamMemberAction,
 } from "@/app/actions/team-actions";
-import {
-  normalizeCoordinateText,
-  parseCoordinateInput,
-  parseCoordinatesOrMapsUrl,
-} from "@/lib/geo";
 import {
   AdminPasswordButtons,
   AdminPasswordModals,
@@ -133,14 +124,8 @@ export function TeamBranchClient({
   const [branchName, setBranchName] = useState("");
   const [branchAddress, setBranchAddress] = useState("");
   const [branchPhone, setBranchPhone] = useState("");
-  const [branchLatitude, setBranchLatitude] = useState("");
-  const [branchLongitude, setBranchLongitude] = useState("");
-  const [branchGeofenceRadiusMeters, setBranchGeofenceRadiusMeters] =
-    useState("200");
   const [branchLateFeeToleranceMinutes, setBranchLateFeeToleranceMinutes] =
     useState("10");
-  const [branchMapsPasteInput, setBranchMapsPasteInput] = useState("");
-  const [branchGeoLoading, setBranchGeoLoading] = useState(false);
   const [closingTime, setClosingTime] = useState("19:00");
   const [lateFeePerBlock, setLateFeePerBlock] = useState("0");
   const [hotelExtraHourRate, setHotelExtraHourRate] = useState("25");
@@ -236,11 +221,7 @@ export function TeamBranchClient({
     setBranchName("");
     setBranchAddress("");
     setBranchPhone("");
-    setBranchLatitude("");
-    setBranchLongitude("");
-    setBranchGeofenceRadiusMeters("200");
     setBranchLateFeeToleranceMinutes("10");
-    setBranchMapsPasteInput("");
     setClosingTime("19:00");
     setLateFeePerBlock("0");
     setHotelExtraHourRate("25");
@@ -260,21 +241,9 @@ export function TeamBranchClient({
     setBranchName(branch.name);
     setBranchAddress(branch.address ?? "");
     setBranchPhone(branch.phone ?? "");
-    setBranchLatitude(
-      branch.latitude !== null && branch.latitude !== undefined
-        ? String(branch.latitude)
-        : ""
-    );
-    setBranchLongitude(
-      branch.longitude !== null && branch.longitude !== undefined
-        ? String(branch.longitude)
-        : ""
-    );
-    setBranchGeofenceRadiusMeters(String(branch.geofenceRadiusMeters ?? 200));
     setBranchLateFeeToleranceMinutes(
       String(branch.lateFeeToleranceMinutes ?? 10)
     );
-    setBranchMapsPasteInput("");
     setClosingTime(branch.closingTime);
     setLateFeePerBlock(String(branch.lateFeePerBlock));
     setHotelExtraHourRate(String(branch.hotelExtraHourRate ?? 25));
@@ -291,84 +260,9 @@ export function TeamBranchClient({
     setBranchModalOpen(true);
   }
 
-  function handleBranchUseCurrentLocation() {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setFeedback({
-        type: "error",
-        text: "Seu navegador não suporta geolocalização.",
-      });
-      return;
-    }
-    setBranchGeoLoading(true);
-    setFeedback(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setBranchLatitude(pos.coords.latitude.toFixed(6));
-        setBranchLongitude(pos.coords.longitude.toFixed(6));
-        setBranchGeoLoading(false);
-      },
-      (err) => {
-        setBranchGeoLoading(false);
-        setFeedback({
-          type: "error",
-          text:
-            err.code === 1
-              ? "Permissão de localização negada pelo navegador."
-              : "Não foi possível obter sua localização atual.",
-        });
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  }
-
-  function handleApplyBranchMapsInput() {
-    const parsed = parseCoordinatesOrMapsUrl(branchMapsPasteInput);
-    if (!parsed) {
-      setFeedback({
-        type: "error",
-        text: "Não foi possível identificar latitude e longitude neste texto/link.",
-      });
-      return;
-    }
-    setBranchLatitude(String(parsed.latitude));
-    setBranchLongitude(String(parsed.longitude));
-    setBranchMapsPasteInput("");
-  }
-
   function handleSaveBranch(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
-
-    const parsedLat = parseCoordinateInput(branchLatitude);
-    const parsedLng = parseCoordinateInput(branchLongitude);
-
-    if (
-      branchLatitude.trim() !== "" &&
-      (parsedLat === null || parsedLat < -90 || parsedLat > 90)
-    ) {
-      setFeedback({
-        type: "error",
-        text: "Latitude inválida. Informe um número entre -90 e 90.",
-      });
-      return;
-    }
-    if (
-      branchLongitude.trim() !== "" &&
-      (parsedLng === null || parsedLng < -180 || parsedLng > 180)
-    ) {
-      setFeedback({
-        type: "error",
-        text: "Longitude inválida. Informe um número entre -180 e 180.",
-      });
-      return;
-    }
-    if ((parsedLat !== null) !== (parsedLng !== null)) {
-      setFeedback({
-        type: "error",
-        text: "Preencha tanto a Latitude quanto a Longitude (ou deixe ambos vazios).",
-      });
-      return;
-    }
 
     startTransition(async () => {
       const res = await saveBranchAction({
@@ -376,9 +270,6 @@ export function TeamBranchClient({
         name: branchName,
         address: branchAddress,
         phone: branchPhone,
-        latitude: parsedLat,
-        longitude: parsedLng,
-        geofenceRadiusMeters: Number(branchGeofenceRadiusMeters),
         lateFeeToleranceMinutes: Number(branchLateFeeToleranceMinutes),
         closingTime,
         lateFeePerBlock: Number(lateFeePerBlock),
@@ -844,140 +735,6 @@ export function TeamBranchClient({
                 Cadastro ativo
               </label>
 
-              <div className="space-y-3 rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0]/70 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase text-[#7C4A21]">
-                      <MapPin className="h-3.5 w-3.5" />
-                      Geolocalização &amp; Portaria GPS
-                    </h4>
-                    {parseCoordinateInput(branchLatitude) !== null &&
-                    parseCoordinateInput(branchLongitude) !== null ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                        <CheckCircle2 className="h-3 w-3" />
-                        Ativa ({branchGeofenceRadiusMeters || 200}m)
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                        Não configurada
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleBranchUseCurrentLocation}
-                    disabled={branchGeoLoading}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DFD2C0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#7C4A21] hover:bg-[#EFE6DA] disabled:opacity-50"
-                  >
-                    <Crosshair className="h-3 w-3" />
-                    {branchGeoLoading
-                      ? "Obtendo GPS..."
-                      : "Capturar minha localização atual"}
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    type="text"
-                    placeholder="Colar coordenadas (-23.52762, -46.73178) ou link do Google Maps"
-                    value={branchMapsPasteInput}
-                    onChange={(e) => setBranchMapsPasteInput(e.target.value)}
-                    className="min-w-[200px] flex-1 rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs text-[#3E2723]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleApplyBranchMapsInput}
-                    className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#7C4A21] hover:bg-[#EFE6DA]"
-                  >
-                    Preencher
-                  </button>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                      Latitude
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="-23.52762"
-                      value={branchLatitude}
-                      onChange={(e) =>
-                        setBranchLatitude(normalizeCoordinateText(e.target.value))
-                      }
-                      className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                      Longitude
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="-46.73178"
-                      value={branchLongitude}
-                      onChange={(e) =>
-                        setBranchLongitude(
-                          normalizeCoordinateText(e.target.value)
-                        )
-                      }
-                      className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                      Raio Portaria (m)
-                    </label>
-                    <input
-                      type="number"
-                      min="50"
-                      max="2000"
-                      required
-                      value={branchGeofenceRadiusMeters}
-                      onChange={(e) =>
-                        setBranchGeofenceRadiusMeters(e.target.value)
-                      }
-                      className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                      Tolerância Atraso (min)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="120"
-                      required
-                      value={branchLateFeeToleranceMinutes}
-                      onChange={(e) =>
-                        setBranchLateFeeToleranceMinutes(e.target.value)
-                      }
-                      className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-                    />
-                  </div>
-                </div>
-
-                {parseCoordinateInput(branchLatitude) !== null &&
-                parseCoordinateInput(branchLongitude) !== null ? (
-                  <div className="flex justify-end">
-                    <a
-                      href={`https://www.google.com/maps?q=${encodeURIComponent(
-                        `${parseCoordinateInput(branchLatitude)},${parseCoordinateInput(branchLongitude)}`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#7C4A21] underline hover:text-[#5D3718]"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                      Conferir ponto no Google Maps
-                    </a>
-                  </div>
-                ) : null}
-              </div>
-
               <div className="flex justify-end gap-2 border-t border-[#EFE6DA] pt-4">
                 <button
                   type="button"
@@ -1052,7 +809,7 @@ export function TeamBranchClient({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
                     Fechamento *
@@ -1062,6 +819,22 @@ export function TeamBranchClient({
                     required
                     value={closingTime}
                     onChange={(e) => setClosingTime(e.target.value)}
+                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                    Tolerância Pós-Fechamento (min) *
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    required
+                    value={branchLateFeeToleranceMinutes}
+                    onChange={(e) =>
+                      setBranchLateFeeToleranceMinutes(e.target.value)
+                    }
                     className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
                   />
                 </div>
@@ -1079,6 +852,9 @@ export function TeamBranchClient({
                     className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
                   />
                 </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
                     Cap. Creche
@@ -1208,140 +984,6 @@ export function TeamBranchClient({
                     className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
                   />
                 </div>
-              </div>
-
-              <div className="space-y-3 rounded-2xl border border-[#E6D9C8] bg-[#FAF6F0]/70 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase text-[#7C4A21]">
-                      <MapPin className="h-3.5 w-3.5" />
-                      Geolocalização &amp; Portaria GPS
-                    </h4>
-                    {parseCoordinateInput(branchLatitude) !== null &&
-                    parseCoordinateInput(branchLongitude) !== null ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                        <CheckCircle2 className="h-3 w-3" />
-                        Ativa ({branchGeofenceRadiusMeters || 200}m)
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                        Não configurada
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleBranchUseCurrentLocation}
-                    disabled={branchGeoLoading}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DFD2C0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#7C4A21] hover:bg-[#EFE6DA] disabled:opacity-50"
-                  >
-                    <Crosshair className="h-3 w-3" />
-                    {branchGeoLoading
-                      ? "Obtendo GPS..."
-                      : "Capturar minha localização atual"}
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    type="text"
-                    placeholder="Colar coordenadas (-23.52762, -46.73178) ou link do Google Maps"
-                    value={branchMapsPasteInput}
-                    onChange={(e) => setBranchMapsPasteInput(e.target.value)}
-                    className="min-w-[200px] flex-1 rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs text-[#3E2723]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleApplyBranchMapsInput}
-                    className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#7C4A21] hover:bg-[#EFE6DA]"
-                  >
-                    Preencher
-                  </button>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                      Latitude
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="-23.52762"
-                      value={branchLatitude}
-                      onChange={(e) =>
-                        setBranchLatitude(normalizeCoordinateText(e.target.value))
-                      }
-                      className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                      Longitude
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="-46.73178"
-                      value={branchLongitude}
-                      onChange={(e) =>
-                        setBranchLongitude(
-                          normalizeCoordinateText(e.target.value)
-                        )
-                      }
-                      className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                      Raio Portaria (m)
-                    </label>
-                    <input
-                      type="number"
-                      min="50"
-                      max="2000"
-                      required
-                      value={branchGeofenceRadiusMeters}
-                      onChange={(e) =>
-                        setBranchGeofenceRadiusMeters(e.target.value)
-                      }
-                      className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                      Tolerância Atraso (min)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="120"
-                      required
-                      value={branchLateFeeToleranceMinutes}
-                      onChange={(e) =>
-                        setBranchLateFeeToleranceMinutes(e.target.value)
-                      }
-                      className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-sm text-[#3E2723]"
-                    />
-                  </div>
-                </div>
-
-                {parseCoordinateInput(branchLatitude) !== null &&
-                parseCoordinateInput(branchLongitude) !== null ? (
-                  <div className="flex justify-end">
-                    <a
-                      href={`https://www.google.com/maps?q=${encodeURIComponent(
-                        `${parseCoordinateInput(branchLatitude)},${parseCoordinateInput(branchLongitude)}`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#7C4A21] underline hover:text-[#5D3718]"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                      Conferir ponto no Google Maps
-                    </a>
-                  </div>
-                ) : null}
               </div>
 
               <div className="flex justify-end gap-2 border-t border-[#EFE6DA] pt-4">

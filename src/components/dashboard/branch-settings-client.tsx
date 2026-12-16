@@ -6,22 +6,13 @@ import {
   BadgeDollarSign,
   BellRing,
   Building2,
-  CheckCircle2,
   Clock,
-  Crosshair,
-  ExternalLink,
-  MapPin,
   QrCode,
   Save,
   Utensils,
 } from "lucide-react";
 import { saveBranchAction } from "@/app/actions/team-actions";
 import type { BranchItem } from "@/components/dashboard/team-branch-client";
-import {
-  normalizeCoordinateText,
-  parseCoordinateInput,
-  parseCoordinatesOrMapsUrl,
-} from "@/lib/geo";
 
 interface BranchSettingsClientProps {
   branch: BranchItem;
@@ -38,21 +29,6 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
   const [name, setName] = useState(branch.name);
   const [address, setAddress] = useState(branch.address ?? "");
   const [phone, setPhone] = useState(branch.phone ?? "");
-  const [latitude, setLatitude] = useState(
-    branch.latitude !== null && branch.latitude !== undefined
-      ? String(branch.latitude)
-      : ""
-  );
-  const [longitude, setLongitude] = useState(
-    branch.longitude !== null && branch.longitude !== undefined
-      ? String(branch.longitude)
-      : ""
-  );
-  const [geofenceRadiusMeters, setGeofenceRadiusMeters] = useState(
-    String(branch.geofenceRadiusMeters ?? 200)
-  );
-  const [mapsPasteInput, setMapsPasteInput] = useState("");
-  const [geoLoading, setGeoLoading] = useState(false);
   const [closingTime, setClosingTime] = useState(branch.closingTime);
   const [lateFeeToleranceMinutes, setLateFeeToleranceMinutes] = useState(
     String(branch.lateFeeToleranceMinutes ?? 10)
@@ -113,86 +89,9 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
   );
   const [pixCity, setPixCity] = useState(branch.pixCity ?? "SAO PAULO");
 
-  function handleUseCurrentLocation() {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setFeedback({
-        type: "error",
-        text: "Seu navegador não suporta geolocalização.",
-      });
-      return;
-    }
-    setGeoLoading(true);
-    setFeedback(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLatitude(pos.coords.latitude.toFixed(6));
-        setLongitude(pos.coords.longitude.toFixed(6));
-        setGeoLoading(false);
-        setFeedback({
-          type: "success",
-          text: "Coordenadas capturadas! Clique em Salvar Configurações da Filial para confirmar.",
-        });
-      },
-      (err) => {
-        setGeoLoading(false);
-        setFeedback({
-          type: "error",
-          text:
-            err.code === 1
-              ? "Permissão de localização negada pelo navegador."
-              : "Não foi possível obter sua localização atual.",
-        });
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  }
-
-  function handleApplyMapsInput() {
-    const parsed = parseCoordinatesOrMapsUrl(mapsPasteInput);
-    if (!parsed) {
-      setFeedback({
-        type: "error",
-        text: "Não foi possível identificar latitude e longitude neste texto/link. Exemplo: -23.52762, -46.73178 ou URL do Google Maps com @lat,lng.",
-      });
-      return;
-    }
-    setLatitude(String(parsed.latitude));
-    setLongitude(String(parsed.longitude));
-    setMapsPasteInput("");
-    setFeedback({
-      type: "success",
-      text: "Coordenadas preenchidas! Confira no mapa e clique em Salvar Configurações da Filial.",
-    });
-  }
-
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
-
-    const parsedLat = parseCoordinateInput(latitude);
-    const parsedLng = parseCoordinateInput(longitude);
-
-    if (latitude.trim() !== "" && (parsedLat === null || parsedLat < -90 || parsedLat > 90)) {
-      setFeedback({
-        type: "error",
-        text: "Latitude inválida. Informe um número entre -90 e 90 (ex: -23.52762).",
-      });
-      return;
-    }
-    if (longitude.trim() !== "" && (parsedLng === null || parsedLng < -180 || parsedLng > 180)) {
-      setFeedback({
-        type: "error",
-        text: "Longitude inválida. Informe um número entre -180 e 180 (ex: -46.73178).",
-      });
-      return;
-    }
-    if ((parsedLat !== null) !== (parsedLng !== null)) {
-      setFeedback({
-        type: "error",
-        text: "Preencha tanto a Latitude quanto a Longitude (ou deixe ambos vazios).",
-      });
-      return;
-    }
 
     startTransition(async () => {
       const res = await saveBranchAction({
@@ -200,9 +99,6 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
         name,
         address,
         phone,
-        latitude: parsedLat,
-        longitude: parsedLng,
-        geofenceRadiusMeters: Number(geofenceRadiusMeters),
         closingTime,
         lateFeeToleranceMinutes: Number(lateFeeToleranceMinutes),
         lateFeePerBlock: Number(lateFeePerBlock),
@@ -338,7 +234,7 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
             <Clock className="h-4 w-4" />
             Fechamento & Taxa de Atraso
           </h3>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
                 Horário de Fechamento *
@@ -350,6 +246,23 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
                 onChange={(e) => setClosingTime(e.target.value)}
                 className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                Tolerância Pós-Fechamento (min) *
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="120"
+                required
+                value={lateFeeToleranceMinutes}
+                onChange={(e) => setLateFeeToleranceMinutes(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+              />
+              <p className="mt-1 text-[11px] text-[#8D6E63]">
+                Carência em minutos após o horário de fechamento antes de cobrar taxa de atraso — padrão: 10 min
+              </p>
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
@@ -627,153 +540,6 @@ export function BranchSettingsClient({ branch }: BranchSettingsClientProps) {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-xs">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h3 className="flex items-center gap-2 text-base font-semibold text-[#7C4A21]">
-                <MapPin className="h-4 w-4" />
-                Geolocalização &amp; Portaria GPS
-              </h3>
-              {parseCoordinateInput(latitude) !== null &&
-              parseCoordinateInput(longitude) !== null ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Portaria GPS Ativa (Raio: {geofenceRadiusMeters || 200}m)
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                  Geolocalização não configurada
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={handleUseCurrentLocation}
-              disabled={geoLoading}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-[#FAF6F0] px-3 py-1.5 text-xs font-semibold text-[#7C4A21] transition hover:bg-[#EFE6DA] disabled:opacity-50"
-            >
-              <Crosshair className="h-3.5 w-3.5" />
-              {geoLoading
-                ? "Obtendo GPS..."
-                : "Capturar minha localização atual (GPS)"}
-            </button>
-          </div>
-          <p className="mb-4 text-xs text-[#6D4C41]">
-            Utilizada apenas no servidor para validar a distância (Haversine) quando o tutor clica em &quot;Cheguei na Portaria&quot; no Portal do Tutor — sem rastreamento em segundo plano e sem gravar a localização do tutor (LGPD).
-          </p>
-
-          <div className="mb-4 rounded-xl border border-[#EFE6DA] bg-[#FAF6F0]/70 p-3.5">
-            <label className="mb-1.5 block text-xs font-semibold uppercase text-[#6D4C41]">
-              Colar coordenadas ou link do Google Maps
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                placeholder="Ex: -23.52762, -46.73178 ou https://www.google.com/maps/place/.../@-23.52762,-46.73178,17z"
-                value={mapsPasteInput}
-                onChange={(e) => setMapsPasteInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleApplyMapsInput();
-                  }
-                }}
-                className="min-w-[220px] flex-1 rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs text-[#3E2723]"
-              />
-              <button
-                type="button"
-                onClick={handleApplyMapsInput}
-                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3.5 py-2 text-xs font-semibold text-[#7C4A21] transition hover:bg-[#EFE6DA]"
-              >
-                Preencher
-              </button>
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                Latitude
-              </label>
-              <input
-                type="text"
-                inputMode="decimal"
-                placeholder="-23.52762"
-                value={latitude}
-                onChange={(e) =>
-                  setLatitude(normalizeCoordinateText(e.target.value))
-                }
-                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                Longitude
-              </label>
-              <input
-                type="text"
-                inputMode="decimal"
-                placeholder="-46.73178"
-                value={longitude}
-                onChange={(e) =>
-                  setLongitude(normalizeCoordinateText(e.target.value))
-                }
-                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                Raio de Validação (m)
-              </label>
-              <input
-                type="number"
-                min="50"
-                max="2000"
-                required
-                value={geofenceRadiusMeters}
-                onChange={(e) => setGeofenceRadiusMeters(e.target.value)}
-                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-              />
-              <p className="mt-1 text-[11px] text-[#8D6E63]">
-                Entre 50m e 2000m (padrão: 200m)
-              </p>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                Tolerância Pós-Fechamento (min)
-              </label>
-              <input
-                type="number"
-                min="0"
-                max="120"
-                required
-                value={lateFeeToleranceMinutes}
-                onChange={(e) => setLateFeeToleranceMinutes(e.target.value)}
-                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
-              />
-              <p className="mt-1 text-[11px] text-[#8D6E63]">
-                Usada após {closingTime || "19:00"} (padrão: 10 min)
-              </p>
-            </div>
-          </div>
-
-          {parseCoordinateInput(latitude) !== null &&
-          parseCoordinateInput(longitude) !== null ? (
-            <div className="mt-3 flex justify-end">
-              <a
-                href={`https://www.google.com/maps?q=${encodeURIComponent(
-                  `${parseCoordinateInput(latitude)},${parseCoordinateInput(longitude)}`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7C4A21] underline hover:text-[#5D3718]"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Conferir ponto no Google Maps
-              </a>
-            </div>
-          ) : null}
-        </div>
 
         <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-6 shadow-xs">
           <h3 className="mb-1 flex items-center gap-2 text-base font-semibold text-[#7C4A21]">
