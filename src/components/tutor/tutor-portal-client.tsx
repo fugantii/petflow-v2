@@ -200,6 +200,7 @@ interface TutorPortalClientProps {
   defaultTutorId: string | null;
   announcements: TutorAnnouncementItem[];
   directMessages: TutorDirectChatItem[];
+  unreadMessagesCount?: number;
 }
 
 const LEDGER_CATEGORY_LABELS: Record<LedgerCategory, string> = {
@@ -283,6 +284,7 @@ export function TutorPortalClient({
   defaultTutorId,
   announcements,
   directMessages,
+  unreadMessagesCount = 0,
 }: TutorPortalClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -1587,6 +1589,7 @@ export function TutorPortalClient({
         defaultTutorId={defaultTutorId}
         announcements={announcements}
         directMessages={directMessages}
+        unreadMessagesCount={unreadMessagesCount}
       />
 
       {/* ==================================================================== */}

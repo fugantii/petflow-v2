@@ -1,6 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
   ImagePlus,
@@ -27,6 +34,7 @@ export interface MessagesTutorSummary {
   dogNames: string[];
   lastMessageAt: string | null;
   lastMessagePreview: string | null;
+  unreadCount: number;
 }
 
 export interface DirectMessageItem {
@@ -53,6 +61,7 @@ interface MessagesClientProps {
   branchName: string;
   currentUserId: string;
   canManage: boolean;
+  initialTutorId?: string | null;
   tutors: MessagesTutorSummary[];
   directMessages: DirectMessageItem[];
   announcements: AnnouncementItem[];
@@ -62,6 +71,7 @@ export function MessagesClient({
   branchName,
   currentUserId,
   canManage,
+  initialTutorId = null,
   tutors,
   directMessages,
   announcements,
@@ -72,9 +82,77 @@ export function MessagesClient({
     "direct"
   );
   const [searchTerm, setSearchTerm] = useState("");
+  const resolvedInitialTutorId =
+    initialTutorId && tutors.some((t) => t.id === initialTutorId)
+      ? initialTutorId
+      : (tutors[0]?.id ?? "");
   const [selectedTutorId, setSelectedTutorId] = useState<string>(
-    tutors[0]?.id ?? ""
+    resolvedInitialTutorId
   );
+  const [unreadByTutor, setUnreadByTutor] = useState<Record<string, number>>(
+    () =>
+      Object.fromEntries(tutors.map((t) => [t.id, t.unreadCount]))
+  );
+  const markingTutorRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setUnreadByTutor(
+      Object.fromEntries(tutors.map((t) => [t.id, t.unreadCount]))
+    );
+  }, [tutors]);
+
+  useEffect(() => {
+    if (
+      initialTutorId &&
+      tutors.some((t) => t.id === initialTutorId)
+    ) {
+      setSelectedTutorId(initialTutorId);
+    }
+  }, [initialTutorId, tutors]);
+
+  const markTutorConversationRead = useCallback(
+    async (tutorId: string) => {
+      if (!tutorId || markingTutorRef.current === tutorId) return;
+      markingTutorRef.current = tutorId;
+      setUnreadByTutor((prev) => ({ ...prev, [tutorId]: 0 }));
+      try {
+        const res = await fetch("/api/messages/mark-read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tutorId }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { unreadCount?: number };
+          if (typeof data.unreadCount === "number") {
+            window.dispatchEvent(
+              new CustomEvent("petflow:unread-messages", {
+                detail: { count: data.unreadCount },
+              })
+            );
+          }
+          router.refresh();
+        }
+      } catch {
+        // Silencia falhas transitórias de rede
+      } finally {
+        if (markingTutorRef.current === tutorId) {
+          markingTutorRef.current = null;
+        }
+      }
+    },
+    [router]
+  );
+
+  useEffect(() => {
+    if (!selectedTutorId) return;
+    const unread =
+      unreadByTutor[selectedTutorId] ??
+      tutors.find((t) => t.id === selectedTutorId)?.unreadCount ??
+      0;
+    if (unread > 0) {
+      void markTutorConversationRead(selectedTutorId);
+    }
+  }, [selectedTutorId, unreadByTutor, tutors, markTutorConversationRead]);
 
   // Chat Individual
   const [directContent, setDirectContent] = useState("");
@@ -151,6 +229,7 @@ export function MessagesClient({
       if (res.ok) {
         setDirectContent("");
         setDirectAttachment(null);
+        await markTutorConversationRead(selectedTutorId);
         router.refresh();
       }
     });
@@ -268,11 +347,17 @@ export function MessagesClient({
               ) : (
                 filteredTutors.map((tutor) => {
                   const isSelected = tutor.id === selectedTutorId;
+                  const tutorUnread = unreadByTutor[tutor.id] ?? tutor.unreadCount;
                   return (
                     <button
                       key={tutor.id}
                       type="button"
-                      onClick={() => setSelectedTutorId(tutor.id)}
+                      onClick={() => {
+                        setSelectedTutorId(tutor.id);
+                        if (tutorUnread > 0) {
+                          void markTutorConversationRead(tutor.id);
+                        }
+                      }}
                       className={`w-full cursor-pointer px-4 py-3.5 text-left transition ${
                         isSelected
                           ? "bg-[#FAF6F0] ring-1 ring-inset ring-[#7C4A21]/30"
@@ -281,9 +366,20 @@ export function MessagesClient({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-[#3E2723]">
-                            {tutor.name}
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <p
+                              className={`truncate text-sm text-[#3E2723] ${
+                                tutorUnread > 0 ? "font-bold" : "font-semibold"
+                              }`}
+                            >
+                              {tutor.name}
+                            </p>
+                            {tutorUnread > 0 ? (
+                              <span className="shrink-0 rounded-full bg-[#7C4A21] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                                {tutorUnread}
+                              </span>
+                            ) : null}
+                          </div>
                           <p className="truncate text-xs text-[#7C4A21]">
                             {tutor.dogNames.length > 0
                               ? tutor.dogNames.join(", ")

@@ -31,8 +31,30 @@ export async function GET() {
 
   const now = new Date();
   const todaySP = getSaoPauloTodayDateString(now);
+  const isAdminOrManager = isManagementRole(
+    ctx.role,
+    ctx.jobRoles,
+    ctx.isSuperAdmin
+  );
+  const isMonitorOrStaff =
+    ctx.jobRoles.includes("MONITOR") || ctx.role === "STAFF";
 
-  const [branch, dueDoseRows, presentAttendances] = await Promise.all([
+  const unreadTutorWhere = {
+    tenantId: ctx.tenantId,
+    branchId: ctx.branchId,
+    channel: "TUTOR_DIRECT" as const,
+    tutorId: { not: null },
+    readByStaffAt: null,
+    sender: { role: "TUTOR" as const },
+  };
+
+  const [
+    branch,
+    dueDoseRows,
+    presentAttendances,
+    unreadTutorMessagesCount,
+    latestUnreadTutorRow,
+  ] = await Promise.all([
     prisma.branch.findFirst({
       where: { id: ctx.branchId, tenantId: ctx.tenantId },
       select: {
@@ -67,6 +89,22 @@ export async function GET() {
       orderBy: [{ scheduledDateTime: "asc" }],
     }),
     getPresentAttendancesForToday(ctx.tenantId, ctx.branchId, todaySP),
+    isAdminOrManager
+      ? prisma.message.count({ where: unreadTutorWhere })
+      : Promise.resolve(0),
+    isAdminOrManager
+      ? prisma.message.findFirst({
+          where: unreadTutorWhere,
+          select: {
+            id: true,
+            tutorId: true,
+            content: true,
+            createdAt: true,
+            tutor: { select: { name: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve(null),
   ]);
 
   if (!branch) {
@@ -152,13 +190,16 @@ export async function GET() {
     })
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-  const isAdminOrManager = isManagementRole(
-    ctx.role,
-    ctx.jobRoles,
-    ctx.isSuperAdmin
-  );
-  const isMonitorOrStaff =
-    ctx.jobRoles.includes("MONITOR") || ctx.role === "STAFF";
+  const latestUnreadTutorMessage =
+    isAdminOrManager && latestUnreadTutorRow?.tutorId
+      ? {
+          id: latestUnreadTutorRow.id,
+          tutorId: latestUnreadTutorRow.tutorId,
+          tutorName: latestUnreadTutorRow.tutor?.name ?? "Tutor",
+          preview: latestUnreadTutorRow.content.slice(0, 90),
+          createdAt: latestUnreadTutorRow.createdAt.toISOString(),
+        }
+      : null;
 
   return NextResponse.json({
     branchId: branch.id,
@@ -176,6 +217,8 @@ export async function GET() {
     escalatedMedications: dueMedications.filter((m) => m.isAdminEscalated),
     dueMeals,
     escalatedMeals: dueMeals.filter((m) => m.isAdminEscalated),
+    unreadTutorMessagesCount,
+    latestUnreadTutorMessage,
   });
   } catch (err) {
     console.error("Erro ao consultar alertas operacionais:", err);

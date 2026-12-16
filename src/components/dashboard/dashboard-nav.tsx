@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -91,6 +92,31 @@ export function DashboardNav({
   variant = "sidebar",
 }: DashboardNavProps) {
   const pathname = usePathname();
+  const initialUnreadMessages =
+    items.find((i) => i.iconKey === "messages")?.badgeCount ?? 0;
+  const [liveUnreadMessages, setLiveUnreadMessages] = useState<number>(
+    initialUnreadMessages
+  );
+
+  useEffect(() => {
+    setLiveUnreadMessages(initialUnreadMessages);
+  }, [initialUnreadMessages]);
+
+  useEffect(() => {
+    const handleUnreadUpdate = (event: Event) => {
+      const custom = event as CustomEvent<{ count?: number }>;
+      if (typeof custom.detail?.count === "number") {
+        setLiveUnreadMessages(Math.max(0, custom.detail.count));
+      }
+    };
+    window.addEventListener("petflow:unread-messages", handleUnreadUpdate);
+    return () => {
+      window.removeEventListener(
+        "petflow:unread-messages",
+        handleUnreadUpdate
+      );
+    };
+  }, []);
 
   if (variant === "mobile") {
     return (
@@ -101,6 +127,10 @@ export function DashboardNav({
             item.href === "/dashboard"
               ? pathname === "/dashboard"
               : pathname.startsWith(item.href);
+          const badgeCount =
+            item.iconKey === "messages" && item.badgeCount !== undefined
+              ? liveUnreadMessages
+              : item.badgeCount;
 
           return (
             <Link
@@ -114,7 +144,7 @@ export function DashboardNav({
             >
               <Icon className="h-3.5 w-3.5" />
               <span>{item.label}</span>
-              {item.badgeCount && item.badgeCount > 0 ? (
+              {badgeCount && badgeCount > 0 ? (
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
                     isActive
@@ -122,7 +152,7 @@ export function DashboardNav({
                       : "bg-[#7C4A21] text-white"
                   }`}
                 >
-                  {item.badgeCount}
+                  {badgeCount}
                 </span>
               ) : null}
             </Link>
@@ -140,6 +170,10 @@ export function DashboardNav({
           item.href === "/dashboard"
             ? pathname === "/dashboard"
             : pathname.startsWith(item.href);
+        const badgeCount =
+          item.iconKey === "messages" && item.badgeCount !== undefined
+            ? liveUnreadMessages
+            : item.badgeCount;
 
         return (
           <Link
@@ -155,7 +189,7 @@ export function DashboardNav({
               <Icon className="h-4 w-4 shrink-0" />
               <span className="truncate">{item.label}</span>
             </span>
-            {item.badgeCount && item.badgeCount > 0 ? (
+            {badgeCount && badgeCount > 0 ? (
               <span
                 className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
                   isActive
@@ -163,7 +197,7 @@ export function DashboardNav({
                     : "bg-[#7C4A21] text-white"
                 }`}
               >
-                {item.badgeCount}
+                {badgeCount}
               </span>
             ) : null}
           </Link>

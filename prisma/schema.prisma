@@ -650,6 +650,8 @@ model Message {
   senderName    String
   content       String         @db.Text
   attachmentUrl String?        @db.Text
+  readByStaffAt DateTime?
+  readByTutorAt DateTime?
   createdAt     DateTime       @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -658,6 +660,7 @@ model Message {
   sender User   @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, branchId, createdAt])
+  @@index([tenantId, branchId, channel, readByStaffAt])
 }
 
 model NescauKnowledge {

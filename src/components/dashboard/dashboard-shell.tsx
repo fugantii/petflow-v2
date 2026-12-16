@@ -50,8 +50,9 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
     ctx.jobRoles.includes("MONITOR");
 
   let pendingOrdersCount = 0;
+  let unreadTutorMessagesCount = 0;
   if (canManage && ctx.tenantId && ctx.branchId) {
-    const [pendingHotel, pendingBaths] = await Promise.all([
+    const [pendingHotel, pendingBaths, unreadMessages] = await Promise.all([
       prisma.hotelReservation.count({
         where: {
           tenantId: ctx.tenantId,
@@ -66,8 +67,19 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
           status: "REQUESTED",
         },
       }),
+      prisma.message.count({
+        where: {
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          channel: "TUTOR_DIRECT",
+          tutorId: { not: null },
+          readByStaffAt: null,
+          sender: { role: "TUTOR" },
+        },
+      }),
     ]);
     pendingOrdersCount = pendingHotel + pendingBaths;
+    unreadTutorMessagesCount = unreadMessages;
   }
 
   const navItems: DashboardNavItem[] = [
@@ -176,6 +188,7 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
             href: "/dashboard/mensagens",
             label: "Mensagens",
             iconKey: "messages" as const,
+            badgeCount: canManage ? unreadTutorMessagesCount : undefined,
           },
           {
             href: "/dashboard/recados",

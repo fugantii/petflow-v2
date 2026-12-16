@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   ImagePlus,
@@ -38,6 +38,7 @@ interface TutorMessagesSectionProps {
   defaultTutorId: string | null;
   announcements: TutorAnnouncementItem[];
   directMessages: TutorDirectChatItem[];
+  unreadMessagesCount?: number;
 }
 
 export function TutorMessagesSection({
@@ -45,10 +46,14 @@ export function TutorMessagesSection({
   defaultTutorId,
   announcements,
   directMessages,
+  unreadMessagesCount = 0,
 }: TutorMessagesSectionProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [activeSubTab, setActiveSubTab] = useState<"chat" | "mural">("chat");
+  const [unreadCount, setUnreadCount] = useState<number>(unreadMessagesCount);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const markedReadRef = useRef(false);
   const [content, setContent] = useState("");
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -56,6 +61,42 @@ export function TutorMessagesSection({
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    setUnreadCount(unreadMessagesCount);
+    if (unreadMessagesCount > 0) {
+      markedReadRef.current = false;
+    }
+  }, [unreadMessagesCount]);
+
+  const markStaffRepliesRead = useCallback(async () => {
+    if (markedReadRef.current || unreadCount <= 0) return;
+    markedReadRef.current = true;
+    setUnreadCount(0);
+    try {
+      await fetch("/api/tutor/messages/mark-read", { method: "POST" });
+    } catch {
+      // Silencia erros transitórios
+    }
+  }, [unreadCount]);
+
+  useEffect(() => {
+    if (activeSubTab !== "chat" || unreadCount <= 0) return;
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          void markStaffRepliesRead();
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.25 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeSubTab, unreadCount, markStaffRepliesRead]);
 
   async function handleSelectImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -96,19 +137,36 @@ export function TutorMessagesSection({
   }
 
   return (
-    <section id="mensagens-avisos" className="space-y-4">
+    <section
+      ref={sectionRef}
+      id="mensagens-avisos"
+      className="space-y-4"
+      onClick={() => {
+        if (activeSubTab === "chat" && unreadCount > 0) {
+          void markStaffRepliesRead();
+        }
+      }}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <MessageSquare className="h-5 w-5 text-[#7C4A21]" />
           <h2 className="text-xl font-semibold text-[#3E2723]">
             Mensagens & Avisos
           </h2>
+          {unreadCount > 0 ? (
+            <span className="rounded-full bg-[#7C4A21] px-2 py-0.5 text-[11px] font-bold text-white">
+              {unreadCount} {unreadCount === 1 ? "nova" : "novas"}
+            </span>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-1.5 rounded-xl border border-[#E6D9C8] bg-white p-1">
           <button
             type="button"
-            onClick={() => setActiveSubTab("chat")}
+            onClick={() => {
+              setActiveSubTab("chat");
+              if (unreadCount > 0) void markStaffRepliesRead();
+            }}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               activeSubTab === "chat"
                 ? "bg-[#7C4A21] text-white"
@@ -117,6 +175,17 @@ export function TutorMessagesSection({
           >
             <MessageSquare className="h-3.5 w-3.5" />
             Chat Direto ({directMessages.length})
+            {unreadCount > 0 ? (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                  activeSubTab === "chat"
+                    ? "bg-white text-[#7C4A21]"
+                    : "bg-[#7C4A21] text-white"
+                }`}
+              >
+                {unreadCount}
+              </span>
+            ) : null}
           </button>
           <button
             type="button"

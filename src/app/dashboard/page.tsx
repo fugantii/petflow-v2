@@ -5,6 +5,7 @@ import {
   Dog,
   FileSignature,
   Hotel,
+  MessageSquare,
   Syringe,
   Wallet,
 } from "lucide-react";
@@ -66,6 +67,7 @@ export default async function DashboardPage() {
     paidLedgersAgg,
     paidExpensesAgg,
     paidPayrollAgg,
+    unreadTutorMessagesCount,
   ] = await Promise.all([
     prisma.attendance.count({
       where: {
@@ -147,6 +149,18 @@ export default async function DashboardPage() {
           _sum: { netAmount: true },
         })
       : Promise.resolve({ _sum: { netAmount: null } }),
+    canManage
+      ? prisma.message.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            channel: "TUTOR_DIRECT",
+            tutorId: { not: null },
+            readByStaffAt: null,
+            sender: { role: "TUTOR" },
+          },
+        })
+      : Promise.resolve(0),
   ]);
 
   const monthRevenue = Number(paidLedgersAgg._sum.amount ?? 0);
@@ -199,6 +213,31 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {canManage && unreadTutorMessagesCount > 0 ? (
+        <Link
+          href="/dashboard/mensagens"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#7C4A21]/30 bg-[#FAF6F0] px-4 py-3 text-sm font-medium text-[#3E2723] shadow-2xs transition hover:border-[#7C4A21] hover:bg-[#EFE6DA]/60"
+        >
+          <span className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+              <MessageSquare className="h-4 w-4" />
+            </span>
+            <span>
+              <strong>
+                {unreadTutorMessagesCount}{" "}
+                {unreadTutorMessagesCount === 1
+                  ? "nova mensagem"
+                  : "novas mensagens"}
+              </strong>{" "}
+              de tutores aguardando leitura na unidade.
+            </span>
+          </span>
+          <span className="rounded-full bg-[#7C4A21] px-3 py-1 text-xs font-semibold text-white">
+            Abrir Mensagens
+          </span>
+        </Link>
+      ) : null}
+
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-5 shadow-xs">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FAF6F0] text-[#7C4A21]">

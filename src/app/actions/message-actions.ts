@@ -124,6 +124,8 @@ export async function sendDirectMessageStaffAction(
       senderName: ctx.name,
       content: content || "📷 Imagem enviada",
       attachmentUrl: safeAttachmentUrl,
+      readByStaffAt: new Date(),
+      readByTutorAt: null,
     },
   });
 
@@ -332,6 +334,8 @@ export async function sendTutorDirectMessageAction(
       senderName: ctx.name,
       content: content || "📷 Imagem enviada",
       attachmentUrl: safeAttachmentUrl,
+      readByStaffAt: null,
+      readByTutorAt: new Date(),
     },
   });
 

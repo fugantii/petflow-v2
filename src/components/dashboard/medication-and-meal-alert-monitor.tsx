@@ -6,6 +6,7 @@ import {
   AlertOctagon,
   ArrowRight,
   BellRing,
+  MessageSquare,
   Pill,
   Utensils,
   Volume2,
@@ -41,6 +42,14 @@ interface DueMealAlert {
   }[];
 }
 
+interface UnreadTutorMessageSummary {
+  id: string;
+  tutorId: string;
+  tutorName: string;
+  preview: string;
+  createdAt: string;
+}
+
 interface OperationsAlertsPayload {
   branchId: string;
   branchName: string;
@@ -57,6 +66,8 @@ interface OperationsAlertsPayload {
   escalatedMedications: DueMedicationAlert[];
   dueMeals: DueMealAlert[];
   escalatedMeals: DueMealAlert[];
+  unreadTutorMessagesCount?: number;
+  latestUnreadTutorMessage?: UnreadTutorMessageSummary | null;
 }
 
 const POLL_INTERVAL_MS = 45_000;
@@ -143,6 +154,7 @@ export function MedicationAndMealAlertMonitor({
   );
   const [countdown, setCountdown] = useState<number>(5);
   const lastSoundKeyRef = useRef<string | null>(null);
+  const lastMessageSoundIdRef = useRef<string | null>(null);
 
   const silenceKeys = useCallback((keys: string[]) => {
     setSilenced((prev) => {
@@ -179,6 +191,13 @@ export function MedicationAndMealAlertMonitor({
       if (!res.ok) return;
       const body = (await res.json()) as OperationsAlertsPayload;
       setData(body);
+      if (typeof body.unreadTutorMessagesCount === "number") {
+        window.dispatchEvent(
+          new CustomEvent("petflow:unread-messages", {
+            detail: { count: body.unreadTutorMessagesCount },
+          })
+        );
+      }
     } catch {
       // Silencia erros transitórios de rede durante polling
     }
@@ -283,7 +302,16 @@ export function MedicationAndMealAlertMonitor({
     return null;
   }, [data, pathname, silenced]);
 
-  // Toca som suave quando surge um novo alerta
+  const unreadMessageToast = useMemo(() => {
+    if (!data || !data.roles.isAdminOrManager) return null;
+    const count = data.unreadTutorMessagesCount ?? 0;
+    const latest = data.latestUnreadTutorMessage ?? null;
+    if (count <= 0 || !latest) return null;
+    if (silenced.has(`msg:${latest.id}`)) return null;
+    return { count, latest };
+  }, [data, silenced]);
+
+  // Toca som suave quando surge um novo alerta operacional
   useEffect(() => {
     if (!activeAlert) {
       lastSoundKeyRef.current = null;
@@ -295,6 +323,18 @@ export function MedicationAndMealAlertMonitor({
       playSoftNotificationTone();
     }
   }, [activeAlert]);
+
+  // Toca som suave quando surge uma nova mensagem não lida de tutor
+  useEffect(() => {
+    if (!unreadMessageToast) {
+      return;
+    }
+    const latestId = unreadMessageToast.latest.id;
+    if (lastMessageSoundIdRef.current !== latestId) {
+      lastMessageSoundIdRef.current = latestId;
+      playSoftNotificationTone();
+    }
+  }, [unreadMessageToast]);
 
   // Contagem regressiva automática de 5s para alertas de Monitor
   useEffect(() => {
@@ -329,7 +369,63 @@ export function MedicationAndMealAlertMonitor({
     return () => window.clearInterval(intervalId);
   }, [activeAlert, router, silenceKeys]);
 
-  if (!activeAlert) return null;
+  const messageToastElement = unreadMessageToast ? (
+    <div className="fixed top-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-sm rounded-2xl border border-[#7C4A21]/30 bg-[#FFFFFF] p-4 shadow-xl print:hidden">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+            <MessageSquare className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <p className="truncate text-sm font-semibold text-[#3E2723]">
+                Nova mensagem de {unreadMessageToast.latest.tutorName}
+              </p>
+              {unreadMessageToast.count > 1 ? (
+                <span className="shrink-0 rounded-full bg-[#7C4A21] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                  +{unreadMessageToast.count - 1}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 line-clamp-2 text-xs text-[#6D4C41]">
+              {unreadMessageToast.latest.preview}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => silenceKeys([`msg:${unreadMessageToast.latest.id}`])}
+          aria-label="Fechar notificação"
+          className="cursor-pointer rounded-lg p-1 text-[#6D4C41] hover:bg-[#FAF6F0]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="mt-3 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => silenceKeys([`msg:${unreadMessageToast.latest.id}`])}
+          className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
+        >
+          Fechar
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const targetTutorId = unreadMessageToast.latest.tutorId;
+            silenceKeys([`msg:${unreadMessageToast.latest.id}`]);
+            router.push(`/dashboard/mensagens?tutorId=${targetTutorId}`);
+          }}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
+        >
+          Abrir Conversa
+          <ArrowRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  ) : null;
+
+  if (!activeAlert) return messageToastElement;
 
   // 1) POP-UP CRÍTICO VERMELHO — ADMIN MEDICAÇÃO ATRASADA
   if (activeAlert.kind === "admin-medication") {

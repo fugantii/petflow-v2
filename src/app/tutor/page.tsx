@@ -518,6 +518,10 @@ export default async function TutorPortalPage() {
       createdAt: m.createdAt.toISOString(),
     }));
 
+  const unreadMessagesCount = rawDirectMessages.filter(
+    (m) => m.sender.role !== "TUTOR" && m.readByTutorAt === null
+  ).length;
+
   const defaultTutorId = directTutor?.id ?? tutorIds[0] ?? null;
 
   const hasExemptBenefit =
@@ -605,6 +609,7 @@ export default async function TutorPortalPage() {
           defaultTutorId={defaultTutorId}
           announcements={announcements}
           directMessages={directMessages}
+          unreadMessagesCount={unreadMessagesCount}
         />
       </main>
 
