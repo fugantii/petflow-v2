@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
+import { generateHotelContract } from "@/lib/contracts";
 import { canManageOperationsAdmin } from "@/lib/permissions";
 import { normalizeTimeHHMM } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
@@ -62,15 +63,23 @@ export async function approveHotelReservationAction(
     },
   });
 
+  await generateHotelContract({
+    tenantId: ctx.tenantId,
+    branchId: ctx.branchId,
+    reservationId: reservation.id,
+    createdByUserId: ctx.userId,
+  });
+
   revalidatePath("/dashboard/pedidos");
   revalidatePath("/dashboard/presenca");
+  revalidatePath("/dashboard/contratos");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard", "layout");
   revalidatePath("/tutor");
 
   return {
     ok: true,
-    message: `Reserva de Hotel de ${reservation.dog.name} aprovada e confirmada!`,
+    message: `Reserva de Hotel de ${reservation.dog.name} aprovada, confirmada e Contrato de Hospedagem gerado!`,
   };
 }
 

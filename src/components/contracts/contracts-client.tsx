@@ -83,6 +83,24 @@ interface ContractsClientProps {
   contracts: ContractListItem[];
 }
 
+const CONTRACT_TYPE_BADGES: Record<
+  ContractType,
+  { label: string; className: string }
+> = {
+  INITIAL: {
+    label: "Contrato Inicial",
+    className: "bg-[#EFE6DA] text-[#5D3718] border border-[#DFD2C0]",
+  },
+  ADDENDUM: {
+    label: "Aditivo Creche",
+    className: "bg-sky-50 text-sky-900 border border-sky-200",
+  },
+  HOTEL: {
+    label: "Contrato de Hotel",
+    className: "bg-amber-50 text-amber-900 border border-amber-200",
+  },
+};
+
 const CONTRACT_STATUS_BADGES: Record<
   ContractStatus,
   { label: string; className: string }
@@ -659,8 +677,10 @@ export function ContractsClient({
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-[#EFE6DA] px-2.5 py-0.5 text-[11px] font-bold text-[#5D3718]">
-                          {c.type === "ADDENDUM" ? "Aditivo" : "Inicial"}
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${CONTRACT_TYPE_BADGES[c.type].className}`}
+                        >
+                          {CONTRACT_TYPE_BADGES[c.type].label}
                         </span>
                         <p className="text-sm font-bold text-[#3E2723]">
                           {c.title}
@@ -673,7 +693,8 @@ export function ContractsClient({
                       </div>
 
                       <p className="text-xs text-[#6D4C41]">
-                        Tutor: <strong>{c.tutorName}</strong> • Mensalidade:{" "}
+                        Tutor: <strong>{c.tutorName}</strong> •{" "}
+                        {c.type === "HOTEL" ? "Hospedagem" : "Mensalidade"}:{" "}
                         <strong>{formatCurrencyBRL(c.monthlyAmount)}</strong> •
                         Emitido em {formatDateBR(c.createdAt)}
                       </p>

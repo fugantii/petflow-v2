@@ -364,7 +364,8 @@ export async function sendPendingContractEmail(params: {
   tenantName: string;
   tenantSlug: string;
   contractTitle: string;
-  isAddendum: boolean;
+  isAddendum?: boolean;
+  contractType?: "INITIAL" | "ADDENDUM" | "HOTEL";
   monthlyAmountLabel: string;
 }): Promise<SendMailResult> {
   const portalUrl = `${getAppBaseUrl()}/login/${params.tenantSlug}`;
@@ -372,7 +373,18 @@ export async function sendPendingContractEmail(params: {
   const safeTitle = escapeHtml(params.contractTitle);
   const safeAmount = escapeHtml(params.monthlyAmountLabel);
   const safeUrl = escapeHtml(portalUrl);
-  const docLabel = params.isAddendum ? "Aditivo Contratual" : "Contrato";
+  const resolvedType =
+    params.contractType ?? (params.isAddendum ? "ADDENDUM" : "INITIAL");
+  const docLabel =
+    resolvedType === "HOTEL"
+      ? "Contrato de Hospedagem (Hotel)"
+      : resolvedType === "ADDENDUM"
+        ? "Aditivo Contratual"
+        : "Contrato";
+  const amountLabelPrefix =
+    resolvedType === "HOTEL"
+      ? "Valor total estimado da hospedagem:"
+      : "Valor mensal consolidado:";
 
   const html = buildEmailLayout({
     tenantName: params.tenantName,
@@ -383,7 +395,7 @@ export async function sendPendingContractEmail(params: {
       </p>
       <div style="margin:16px 0;padding:14px;background-color:#FAF6F0;border:1px solid #E6D9C8;border-radius:12px;font-size:13px;line-height:1.7;">
         <div><strong>Documento:</strong> ${safeTitle}</div>
-        <div><strong>Valor mensal consolidado:</strong> ${safeAmount}</div>
+        <div><strong>${amountLabelPrefix}</strong> ${safeAmount}</div>
       </div>
       <p style="margin:0 0 18px 0;">
         <a href="${safeUrl}" style="display:inline-block;background-color:#7C4A21;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px;">

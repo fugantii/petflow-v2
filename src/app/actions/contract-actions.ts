@@ -233,7 +233,7 @@ export async function generateContractAction(
       tenantName: ctx.tenant.name,
       tenantSlug: ctx.tenant.slug,
       contractTitle: title,
-      isAddendum: type === "ADDENDUM",
+      contractType: type,
       monthlyAmountLabel,
     });
     if (mailRes.sent) {

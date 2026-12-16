@@ -2,7 +2,9 @@ import { redirect } from "next/navigation";
 import {
   OrdersClient,
   type BathRequestItem,
+  type HotelOccupancyRange,
   type HotelOrderItem,
+  type HotelTutorOption,
   type ReplacementOrderItem,
 } from "@/components/orders/orders-client";
 import { requireAuthContext } from "@/lib/auth-context";
@@ -15,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function PedidosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; newReservation?: string }>;
 }) {
   const ctx = await requireAuthContext();
   if (ctx.role === "TUTOR") {
@@ -36,11 +38,15 @@ export default async function PedidosPage({
   }
 
   const sp = await searchParams;
-  const [branch, rawHotels, rawBaths, rawReplacements, activeDogs] =
+  const [branch, rawHotels, rawBaths, rawReplacements, activeDogs, rawHotelTutors] =
     await Promise.all([
       prisma.branch.findFirst({
         where: { id: ctx.branchId, tenantId: ctx.tenantId },
-        select: { maxDaycareCapacity: true },
+        select: {
+          maxDaycareCapacity: true,
+          maxHotelCapacity: true,
+          defaultHotelDailyRate: true,
+        },
       }),
       prisma.hotelReservation.findMany({
         where: {
@@ -53,9 +59,15 @@ export default async function PedidosPage({
           tutor: {
             select: { name: true, phone: true, exemptFromServiceFees: true },
           },
+          contracts: {
+            where: { status: { not: "CANCELED" } },
+            select: { id: true, status: true },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
         },
         orderBy: [{ checkInDate: "desc" }],
-        take: 60,
+        take: 100,
       }),
       prisma.bathAppointment.findMany({
         where: {
@@ -96,6 +108,43 @@ export default async function PedidosPage({
           isActive: true,
         },
         select: { id: true, fixedWeekdays: true },
+      }),
+      prisma.tutor.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          OR: [
+            { branchId: ctx.branchId },
+            { isStaffOrPartnerBenefit: true },
+            {
+              dogLinks: {
+                some: {
+                  dog: { tenantId: ctx.tenantId, branchId: ctx.branchId, isActive: true },
+                },
+              },
+            },
+          ],
+        },
+        orderBy: { name: "asc" },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          exemptFromServiceFees: true,
+          dogLinks: {
+            where: {
+              dog: {
+                tenantId: ctx.tenantId,
+                branchId: ctx.branchId,
+                isActive: true,
+              },
+            },
+            include: {
+              dog: {
+                select: { id: true, name: true, breed: true },
+              },
+            },
+          },
+        },
       }),
     ]);
 
@@ -167,8 +216,29 @@ export default async function PedidosPage({
       dailyRate: Number(r.dailyRate),
       status: r.status,
       notes: r.notes,
+      contract: r.contracts[0]
+        ? { id: r.contracts[0].id, status: r.contracts[0].status }
+        : null,
     };
   });
+
+  const hotelTutorOptions: HotelTutorOption[] = rawHotelTutors
+    .filter((t) => t.dogLinks.length > 0)
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      phone: t.phone,
+      exemptFromServiceFees: t.exemptFromServiceFees,
+      dogs: t.dogLinks.map((l) => l.dog),
+    }));
+
+  const activeHotelRanges: HotelOccupancyRange[] = rawHotels
+    .filter((r) => ["PENDING", "CONFIRMED", "CHECKED_IN"].includes(r.status))
+    .map((r) => ({
+      dogId: r.dog.id,
+      checkInDate: r.checkInDate.toISOString(),
+      checkOutDate: r.checkOutDate.toISOString(),
+    }));
 
   const bathRequests: BathRequestItem[] = rawBaths.map((b) => ({
     id: b.id,
@@ -224,9 +294,14 @@ export default async function PedidosPage({
   return (
     <OrdersClient
       initialTab={initialTab}
+      initialOpenNewHotelModal={sp.newReservation === "1"}
       hotelReservations={hotelReservations}
       bathRequests={bathRequests}
       replacementRequests={replacementRequests}
+      hotelTutorOptions={hotelTutorOptions}
+      activeHotelRanges={activeHotelRanges}
+      defaultHotelDailyRate={Number(branch?.defaultHotelDailyRate ?? 140)}
+      maxHotelCapacity={branch?.maxHotelCapacity ?? 15}
     />
   );
 }

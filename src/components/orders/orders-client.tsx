@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Bath,
@@ -9,17 +10,25 @@ import {
   CalendarDays,
   CheckCircle2,
   Dog as DogIcon,
+  FileCheck2,
+  FileSignature,
+  Plus,
   ShieldCheck,
   Sparkles,
   XCircle,
 } from "lucide-react";
-import type { HotelReservationStatus } from "@prisma/client";
+import type { ContractStatus, HotelReservationStatus } from "@prisma/client";
 import {
   approveBathRequestAction,
   approveHotelReservationAction,
   rejectBathRequestAction,
   rejectHotelReservationAction,
 } from "@/app/actions/order-actions";
+import {
+  NewHotelReservationModal,
+  type HotelOccupancyRange,
+  type HotelTutorOption,
+} from "@/components/orders/new-hotel-reservation-modal";
 import {
   HOTEL_RESERVATION_STATUS_LABELS,
   WEEKDAY_OPTIONS,
@@ -29,6 +38,8 @@ import {
   getWeekdayFromDateString,
   normalizeTimeHHMM,
 } from "@/lib/date";
+
+export type { HotelOccupancyRange, HotelTutorOption };
 
 export interface HotelOrderItem {
   id: string;
@@ -44,6 +55,10 @@ export interface HotelOrderItem {
   dailyRate: number;
   status: HotelReservationStatus;
   notes: string | null;
+  contract?: {
+    id: string;
+    status: ContractStatus;
+  } | null;
 }
 
 export interface BathRequestItem {
@@ -78,9 +93,14 @@ export interface ReplacementOrderItem {
 
 interface OrdersClientProps {
   initialTab: "hotel" | "banhos" | "reposicoes";
+  initialOpenNewHotelModal?: boolean;
   hotelReservations: HotelOrderItem[];
   bathRequests: BathRequestItem[];
   replacementRequests?: ReplacementOrderItem[];
+  hotelTutorOptions?: HotelTutorOption[];
+  activeHotelRanges?: HotelOccupancyRange[];
+  defaultHotelDailyRate?: number;
+  maxHotelCapacity?: number;
 }
 
 const HOTEL_BADGE_CLASS: Record<HotelReservationStatus, string> = {
@@ -100,12 +120,23 @@ function formatCurrencyBR(value: number): string {
 
 export function OrdersClient({
   initialTab,
+  initialOpenNewHotelModal = false,
   hotelReservations,
   bathRequests,
   replacementRequests = [],
+  hotelTutorOptions = [],
+  activeHotelRanges = [],
+  defaultHotelDailyRate = 140,
+  maxHotelCapacity = 15,
 }: OrdersClientProps) {
   const router = useRouter();
   const [tab, setTab] = useState<"hotel" | "banhos" | "reposicoes">(initialTab);
+  const [hotelStatusFilter, setHotelStatusFilter] = useState<
+    "ALL" | "PENDING" | "UPCOMING"
+  >("ALL");
+  const [showNewHotelModal, setShowNewHotelModal] = useState(
+    initialOpenNewHotelModal
+  );
   const [isPending, startTransition] = useTransition();
   const [rejectingReplacementId, setRejectingReplacementId] = useState<
     string | null
@@ -155,6 +186,18 @@ export function OrdersClient({
   const pendingHotelCount = hotelReservations.filter(
     (r) => r.status === "PENDING"
   ).length;
+
+  const filteredHotelReservations = useMemo(() => {
+    if (hotelStatusFilter === "PENDING") {
+      return hotelReservations.filter((r) => r.status === "PENDING");
+    }
+    if (hotelStatusFilter === "UPCOMING") {
+      return hotelReservations.filter(
+        (r) => r.status === "CONFIRMED" || r.status === "CHECKED_IN"
+      );
+    }
+    return hotelReservations;
+  }, [hotelReservations, hotelStatusFilter]);
 
   function runAction(fn: () => Promise<{ ok: boolean; message: string }>) {
     setFeedback(null);
@@ -383,16 +426,69 @@ export function OrdersClient({
       ) : null}
 
       {tab === "hotel" ? (
-        <section className="space-y-3">
-          {hotelReservations.length === 0 ? (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6D9C8] bg-white px-4 py-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setHotelStatusFilter("ALL")}
+                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  hotelStatusFilter === "ALL"
+                    ? "bg-[#7C4A21] text-white"
+                    : "bg-[#FAF6F0] text-[#6D4C41] hover:bg-[#EFE6DA]"
+                }`}
+              >
+                Todas ({hotelReservations.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setHotelStatusFilter("PENDING")}
+                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  hotelStatusFilter === "PENDING"
+                    ? "bg-[#7C4A21] text-white"
+                    : "bg-[#FAF6F0] text-[#6D4C41] hover:bg-[#EFE6DA]"
+                }`}
+              >
+                Pendentes ({pendingHotelCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setHotelStatusFilter("UPCOMING")}
+                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  hotelStatusFilter === "UPCOMING"
+                    ? "bg-[#7C4A21] text-white"
+                    : "bg-[#FAF6F0] text-[#6D4C41] hover:bg-[#EFE6DA]"
+                }`}
+              >
+                Confirmadas / Próximas (
+                {
+                  hotelReservations.filter(
+                    (r) => r.status === "CONFIRMED" || r.status === "CHECKED_IN"
+                  ).length
+                }
+                )
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowNewHotelModal(true)}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#653B19]"
+            >
+              <Plus className="h-4 w-4" />
+              Nova Reserva de Hotel
+            </button>
+          </div>
+
+          {filteredHotelReservations.length === 0 ? (
             <div className="rounded-2xl border border-[#E6D9C8] bg-white p-10 text-center">
               <BedDouble className="mx-auto h-10 w-10 text-[#8D6E63]" />
               <p className="mt-3 text-base font-semibold text-[#3E2723]">
-                Nenhuma reserva de hotel registrada.
+                Nenhuma reserva de hotel encontrada neste filtro.
               </p>
             </div>
           ) : (
-            hotelReservations.map((res) => {
+            filteredHotelReservations.map((res) => {
               const rateValue = Number(
                 rateOverrides[res.id] ?? res.dailyRate
               );
@@ -429,6 +525,25 @@ export function OrdersClient({
                           <ShieldCheck className="h-3 w-3" />
                           Isento (Sócio/Equipe)
                         </span>
+                      ) : null}
+                      {res.contract ? (
+                        <Link
+                          href="/dashboard/contratos"
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold border transition hover:opacity-85 ${
+                            res.contract.status === "SIGNED"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                              : "border-amber-200 bg-amber-50 text-amber-900"
+                          }`}
+                        >
+                          {res.contract.status === "SIGNED" ? (
+                            <FileCheck2 className="h-3 w-3" />
+                          ) : (
+                            <FileSignature className="h-3 w-3" />
+                          )}
+                          {res.contract.status === "SIGNED"
+                            ? "Contrato de Hotel Assinado"
+                            : "Contrato de Hotel Pendente"}
+                        </Link>
                       ) : null}
                     </div>
 
@@ -797,6 +912,21 @@ export function OrdersClient({
           )}
         </section>
       )}
+
+      <NewHotelReservationModal
+        open={showNewHotelModal}
+        onClose={() => setShowNewHotelModal(false)}
+        onSuccess={(message) => {
+          setShowNewHotelModal(false);
+          setFeedback({ type: "success", text: message });
+          window.dispatchEvent(new Event("petflow-alerts-refresh"));
+          router.refresh();
+        }}
+        tutorOptions={hotelTutorOptions}
+        activeHotelRanges={activeHotelRanges}
+        defaultHotelDailyRate={defaultHotelDailyRate}
+        maxHotelCapacity={maxHotelCapacity}
+      />
     </div>
   );
 }

@@ -73,6 +73,7 @@ enum BathStatus {
 enum ContractType {
   INITIAL
   ADDENDUM
+  HOTEL
 }
 
 enum ContractStatus {
@@ -495,10 +496,11 @@ model HotelReservation {
   status       HotelReservationStatus @default(PENDING)
   notes        String?
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  dog    Dog    @relation(fields: [dogId], references: [id], onDelete: Cascade)
-  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  tenant             Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch             Branch     @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  dog                Dog        @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  tutor              Tutor      @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  contracts          Contract[]
 
   @@index([tenantId, branchId])
 }
@@ -554,24 +556,27 @@ model PickupNotice {
 // ============================================================================
 
 model Contract {
-  id            String         @id @default(cuid())
-  tenantId      String
-  branchId      String
-  tutorId       String
-  type          ContractType   @default(INITIAL)
-  title         String
-  contentHtml   String         @db.Text
-  monthlyAmount Decimal        @db.Decimal(10, 2)
-  status        ContractStatus @default(PENDING_SIGNATURE)
-  signedAt      DateTime?
-  signedIp      String?
-  createdAt     DateTime       @default(now())
+  id                 String         @id @default(cuid())
+  tenantId           String
+  branchId           String
+  tutorId            String
+  hotelReservationId String?
+  type               ContractType   @default(INITIAL)
+  title              String
+  contentHtml        String         @db.Text
+  monthlyAmount      Decimal        @db.Decimal(10, 2)
+  status             ContractStatus @default(PENDING_SIGNATURE)
+  signedAt           DateTime?
+  signedIp           String?
+  createdAt          DateTime       @default(now())
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch           Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tutor            Tutor             @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  hotelReservation HotelReservation? @relation(fields: [hotelReservationId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, branchId])
+  @@index([hotelReservationId])
 }
 
 model LedgerEntry {

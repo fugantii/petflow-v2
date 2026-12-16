@@ -87,11 +87,6 @@ export function DogsClient({
     type: "success" | "error";
     text: string;
   } | null>(null);
-  const [addendumOffer, setAddendumOffer] = useState<{
-    tutorId: string;
-    tutorName: string;
-    dogName: string;
-  } | null>(null);
 
   // Modal Cão
   const [dogModalOpen, setDogModalOpen] = useState(false);
@@ -191,7 +186,6 @@ export function DogsClient({
       setFeedback({ type: res.ok ? "success" : "error", text: res.message });
       if (res.ok) {
         setDogModalOpen(false);
-        setAddendumOffer(res.addendumOffer ?? null);
         router.refresh();
       }
     });
@@ -206,7 +200,6 @@ export function DogsClient({
       });
       setFeedback({ type: res.ok ? "success" : "error", text: res.message });
       if (res.ok) {
-        setAddendumOffer(null);
         router.refresh();
       }
     });
@@ -317,37 +310,6 @@ export function DogsClient({
           }`}
         >
           {feedback.text}
-        </div>
-      ) : null}
-
-      {addendumOffer ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#7C4A21] bg-[#FFFDF9] p-4 shadow-xs">
-          <div>
-            <p className="text-sm font-bold text-[#3E2723]">
-              Frequência de {addendumOffer.dogName} alterada!
-            </p>
-            <p className="text-xs text-[#6D4C41]">
-              {addendumOffer.tutorName} já possui um contrato assinado nesta filial. Deseja gerar o aditivo com os novos dias fixos e valor atualizado?
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={() => handleGenerateAddendum(addendumOffer.tutorId)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white hover:bg-[#653B19] disabled:opacity-50"
-            >
-              <FilePlus2 className="h-4 w-4" />
-              Gerar Aditivo Contratual
-            </button>
-            <button
-              type="button"
-              onClick={() => setAddendumOffer(null)}
-              className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs font-medium text-[#6D4C41]"
-            >
-              Agora não
-            </button>
-          </div>
         </div>
       ) : null}
 

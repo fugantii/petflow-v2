@@ -912,10 +912,20 @@ export function TutorPortalClient({
               </div>
               <div>
                 <p className="text-sm font-bold text-[#3E2723]">
-                  Você tem um Contrato/Aditivo aguardando sua assinatura digital
+                  {pendingContracts.length === 1
+                    ? pendingContracts[0].type === "HOTEL"
+                      ? "Você tem um Contrato de Hospedagem aguardando sua assinatura digital"
+                      : pendingContracts[0].type === "ADDENDUM"
+                        ? "Você tem um Aditivo Contratual aguardando sua assinatura digital"
+                        : "Você tem um Contrato aguardando sua assinatura digital"
+                    : `Você tem ${pendingContracts.length} documentos aguardando sua assinatura digital`}
                 </p>
                 <p className="text-xs text-[#6D4C41]">
-                  {pendingContracts[0].title} • Mensalidade:{" "}
+                  {pendingContracts[0].title} •{" "}
+                  {pendingContracts[0].type === "HOTEL"
+                    ? "Valor estimado"
+                    : "Mensalidade"}
+                  :{" "}
                   <strong>
                     {formatCurrencyBRL(pendingContracts[0].monthlyAmount)}
                   </strong>
@@ -1933,9 +1943,30 @@ export function TutorPortalClient({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="font-bold text-[#3E2723]">{c.title}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              c.type === "HOTEL"
+                                ? "bg-amber-50 text-amber-900 border border-amber-200"
+                                : c.type === "ADDENDUM"
+                                  ? "bg-sky-50 text-sky-900 border border-sky-200"
+                                  : "bg-[#EFE6DA] text-[#5D3718]"
+                            }`}
+                          >
+                            {c.type === "HOTEL"
+                              ? "Contrato de Hotel"
+                              : c.type === "ADDENDUM"
+                                ? "Aditivo Creche"
+                                : "Contrato Inicial"}
+                          </span>
+                          <p className="font-bold text-[#3E2723]">{c.title}</p>
+                        </div>
                         <p className="text-[11px] text-[#6D4C41]">
-                          {c.branchName} • Valor mensal:{" "}
+                          {c.branchName} •{" "}
+                          {c.type === "HOTEL"
+                            ? "Valor estimado"
+                            : "Valor mensal"}
+                          :{" "}
                           <strong>{formatCurrencyBRL(c.monthlyAmount)}</strong>
                         </p>
                       </div>

@@ -461,6 +461,16 @@ export function PresenceClient({
             ))}
           </div>
 
+          {canManageOpsAdmin ? (
+            <Link
+              href="/dashboard/pedidos?tab=hotel&newReservation=1"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD2C0] bg-white px-3.5 py-2 text-xs font-semibold text-[#7C4A21] shadow-xs transition hover:bg-[#FAF6F0] sm:text-sm"
+            >
+              <BedDouble className="h-4 w-4" />
+              + Reserva de Hotel
+            </Link>
+          ) : null}
+
           <Link
             href={`/dashboard/checkin?date=${selectedDate}`}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#653B19] sm:text-sm"

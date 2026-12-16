@@ -1,13 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { DogSize } from "@prisma/client";
+import { ContractType, DogSize } from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
 import {
+  generateDaycareScheduleAddendum,
+  generateInitialOrDogAddendumContract,
+} from "@/lib/contracts";
+import {
   CADASTRAL_FORBIDDEN_MESSAGE,
   canManageCadastral,
-  canManageOperationsAdmin,
   canManageVaccines,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -21,10 +24,12 @@ import {
 export interface DogActionResult {
   ok: boolean;
   message: string;
-  addendumOffer?: {
-    tutorId: string;
-    tutorName: string;
-    dogName: string;
+  generatedContract?: {
+    id: string;
+    type: ContractType;
+  } | null;
+  generatedAddendum?: {
+    id: string;
   } | null;
 }
 
@@ -107,7 +112,7 @@ export async function saveDogAction(
   );
 
   if (!data.id) {
-    await prisma.$transaction(async (tx) => {
+    const createdDog = await prisma.$transaction(async (tx) => {
       const dog = await tx.dog.create({
         data: {
           tenantId,
@@ -134,13 +139,32 @@ export async function saveDogAction(
           isPrimary: idx === 0,
         })),
       });
+
+      return dog;
+    });
+
+    const generated = await generateInitialOrDogAddendumContract({
+      tenantId,
+      branchId,
+      tutorId: uniqueTutorIds[0],
+      dogId: createdDog.id,
+      createdByUserId: ctx.userId,
     });
 
     revalidatePath("/dashboard/caes");
     revalidatePath("/dashboard/tutores");
+    revalidatePath("/dashboard/contratos");
     revalidatePath("/dashboard");
     revalidatePath("/tutor");
-    return { ok: true, message: "Cão cadastrado com sucesso." };
+    return {
+      ok: true,
+      message: generated
+        ? "Cão cadastrado e Contrato/Aditivo gerado automaticamente para assinatura do tutor!"
+        : "Cão cadastrado com sucesso.",
+      generatedContract: generated
+        ? { id: generated.id, type: generated.type }
+        : null,
+    };
   }
 
   const existingDog = await prisma.dog.findFirst({
@@ -198,26 +222,19 @@ export async function saveDogAction(
     });
   });
 
-  let addendumOffer: DogActionResult["addendumOffer"] = null;
-  if (fixedWeekdaysChanged && canManageOperationsAdmin(ctx)) {
-    const signedContract = await prisma.contract.findFirst({
-      where: {
-        tenantId,
-        branchId,
-        tutorId: { in: data.tutorIds },
-        status: "SIGNED",
-      },
-      include: {
-        tutor: { select: { id: true, name: true } },
-      },
-      orderBy: { signedAt: "desc" },
+  let generatedAddendum: DogActionResult["generatedAddendum"] = null;
+  if (fixedWeekdaysChanged && data.isActive) {
+    const generated = await generateDaycareScheduleAddendum({
+      tenantId,
+      branchId,
+      tutorId: uniqueTutorIds[0],
+      dogId: existingDog.id,
+      previousWeekdays,
+      newWeekdays: uniqueWeekdays,
+      updatedByUserId: ctx.userId,
     });
-    if (signedContract) {
-      addendumOffer = {
-        tutorId: signedContract.tutor.id,
-        tutorName: signedContract.tutor.name,
-        dogName: data.name,
-      };
+    if (generated) {
+      generatedAddendum = { id: generated.id };
     }
   }
 
@@ -228,8 +245,10 @@ export async function saveDogAction(
   revalidatePath("/tutor");
   return {
     ok: true,
-    message: "Cadastro do cão atualizado com sucesso.",
-    addendumOffer,
+    message: generatedAddendum
+      ? "Dias fixos atualizados e Aditivo Contratual gerado automaticamente para assinatura do tutor!"
+      : "Cadastro do cão atualizado com sucesso.",
+    generatedAddendum,
   };
 }
 
