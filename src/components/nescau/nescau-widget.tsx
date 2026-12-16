@@ -77,6 +77,7 @@ export function NescauWidget({
   const [engineStatus, setEngineStatus] = useState<"gemini" | "fallback" | null>(
     null
   );
+  const [modelUsed, setModelUsed] = useState<string | null>(null);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
@@ -241,10 +242,12 @@ export function NescauWidget({
         error?: string;
         engine?: "gemini" | "fallback";
         fallbackReason?: string;
+        modelUsed?: string;
       };
 
       if (res.ok && data.engine) {
         setEngineStatus(data.engine);
+        setModelUsed(data.engine === "gemini" ? (data.modelUsed ?? null) : null);
         setFallbackReason(
           data.engine === "fallback" ? (data.fallbackReason ?? null) : null
         );
@@ -337,7 +340,9 @@ export function NescauWidget({
                   }`}
                 >
                   {engineStatus === "gemini"
-                    ? "IA ativa"
+                    ? modelUsed
+                      ? `IA ativa (${modelUsed})`
+                      : "IA ativa"
                     : `Modo local: ${fallbackReason ?? "FALLBACK"}`}
                 </span>
               </div>

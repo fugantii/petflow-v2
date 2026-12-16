@@ -630,10 +630,18 @@ function sanitizeGeminiContents(
   }));
 }
 
+const DISCOVERED_MODEL_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hora
+let discoveredModelCache: { model: string; expiresAt: number } | null = null;
+
+function normalizeGeminiModelName(model: string): string {
+  return model.replace(/^models\//, "").trim();
+}
+
 interface GeminiCallResult {
   ok: boolean;
   text?: string;
   status?: number;
+  errorMessage?: string;
   fallbackReason?: string;
   shouldRetryNextModel?: boolean;
 }
@@ -665,8 +673,19 @@ async function callGeminiModel(params: {
   contents: { role: "user" | "model"; parts: { text: string }[] }[];
 }): Promise<GeminiCallResult> {
   const { apiKey, model, systemInstruction, contents } = params;
+  const cleanModel = normalizeGeminiModelName(model);
+  if (!cleanModel) {
+    return {
+      ok: false,
+      status: 404,
+      errorMessage: "Empty Gemini model name",
+      fallbackReason: "HTTP_404_MODEL",
+      shouldRetryNextModel: true,
+    };
+  }
+
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
+    cleanModel
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   try {
@@ -701,6 +720,10 @@ async function callGeminiModel(params: {
         // ignore JSON parse error on error response
       }
 
+      console.error(
+        `[nescAU] Gemini error (model=${cleanModel}, status=${response.status}): ${errorMessage}`
+      );
+
       const fallbackReason = classifyHttpFallbackReason(
         response.status,
         errorMessage
@@ -714,6 +737,7 @@ async function callGeminiModel(params: {
       return {
         ok: false,
         status: response.status,
+        errorMessage,
         fallbackReason,
         shouldRetryNextModel,
       };
@@ -753,9 +777,85 @@ async function callGeminiModel(params: {
 
     return {
       ok: false,
+      errorMessage: err instanceof Error ? err.message : "Network error",
       fallbackReason: isTimeout ? "TIMEOUT" : "NETWORK_ERROR",
       shouldRetryNextModel: false,
     };
+  }
+}
+
+async function discoverAvailableGeminiModels(apiKey: string): Promise<string[]> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+    apiKey
+  )}`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "GET",
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!response.ok) {
+      let errorMessage = response.statusText || "Unknown error";
+      try {
+        const errJson = (await response.json()) as {
+          error?: { message?: string };
+        };
+        if (errJson?.error?.message) {
+          errorMessage = errJson.error.message;
+        }
+      } catch {
+        // ignore JSON parse error
+      }
+      console.error(
+        `[nescAU] Gemini ListModels error (status=${response.status}): ${errorMessage}`
+      );
+      return [];
+    }
+
+    const data = (await response.json()) as {
+      models?: {
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }[];
+    };
+
+    const validModels = (data.models ?? [])
+      .filter(
+        (m) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent")
+      )
+      .map((m) => normalizeGeminiModelName(m.name ?? ""))
+      .filter((cleanName) => {
+        if (!cleanName) return false;
+        const lower = cleanName.toLowerCase();
+        return (
+          !lower.includes("tts") &&
+          !lower.includes("image") &&
+          !lower.includes("embedding") &&
+          !lower.includes("vision")
+        );
+      });
+
+    validModels.sort((a, b) => {
+      const score = (name: string) => {
+        const lower = name.toLowerCase();
+        if (lower.includes("gemini") && lower.includes("flash")) return 2;
+        if (lower.includes("gemini")) return 1;
+        return 0;
+      };
+      return score(b) - score(a);
+    });
+
+    return Array.from(new Set(validModels));
+  } catch (err) {
+    console.error(
+      `[nescAU] Gemini ListModels exception: ${
+        err instanceof Error ? err.message : "Unknown error"
+      }`
+    );
+    return [];
   }
 }
 
@@ -998,21 +1098,29 @@ ${knowledgeText}${executiveBlock}`;
     const contents = sanitizeGeminiContents(history, message);
 
     const modelCandidates = Array.from(
-      new Set([
-        process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
-      ])
+      new Set(
+        [
+          process.env.GEMINI_MODEL,
+          "gemini-2.5-flash",
+          "gemini-2.5-flash-lite",
+          "gemini-2.0-flash",
+        ]
+          .map((m) => (m ? normalizeGeminiModelName(m) : ""))
+          .filter((m) => m.length > 0)
+      )
     );
 
     let geminiResult: GeminiCallResult = {
       ok: false,
       fallbackReason: "UNKNOWN_ERROR",
     };
-    let usedModel = modelCandidates[0];
+    let usedModel = modelCandidates[0] ?? "gemini-2.5-flash";
+    const triedModels = new Set<string>();
+    let allCandidatesReturned404 = modelCandidates.length > 0;
 
     for (let i = 0; i < modelCandidates.length; i += 1) {
       const candidateModel = modelCandidates[i];
+      triedModels.add(candidateModel);
       usedModel = candidateModel;
       geminiResult = await callGeminiModel({
         apiKey,
@@ -1022,7 +1130,12 @@ ${knowledgeText}${executiveBlock}`;
       });
 
       if (geminiResult.ok) {
+        allCandidatesReturned404 = false;
         break;
+      }
+
+      if (geminiResult.status !== 404) {
+        allCandidatesReturned404 = false;
       }
 
       if (!geminiResult.shouldRetryNextModel) {
@@ -1030,9 +1143,58 @@ ${knowledgeText}${executiveBlock}`;
       }
     }
 
+    if (!geminiResult.ok && allCandidatesReturned404) {
+      const nowMs = Date.now();
+      if (
+        discoveredModelCache &&
+        discoveredModelCache.expiresAt > nowMs &&
+        !triedModels.has(discoveredModelCache.model)
+      ) {
+        const cachedModel = discoveredModelCache.model;
+        triedModels.add(cachedModel);
+        usedModel = cachedModel;
+        geminiResult = await callGeminiModel({
+          apiKey,
+          model: cachedModel,
+          systemInstruction,
+          contents,
+        });
+
+        if (!geminiResult.ok && geminiResult.status === 404) {
+          discoveredModelCache = null;
+        }
+      }
+
+      if (!geminiResult.ok && geminiResult.status === 404) {
+        const discoveredModels = await discoverAvailableGeminiModels(apiKey);
+        const firstDiscovered = discoveredModels.find(
+          (m) => !triedModels.has(m)
+        );
+
+        if (firstDiscovered) {
+          discoveredModelCache = {
+            model: firstDiscovered,
+            expiresAt: Date.now() + DISCOVERED_MODEL_CACHE_TTL_MS,
+          };
+          usedModel = firstDiscovered;
+          geminiResult = await callGeminiModel({
+            apiKey,
+            model: firstDiscovered,
+            systemInstruction,
+            contents,
+          });
+        }
+      }
+    }
+
     if (!geminiResult.ok || !geminiResult.text) {
       const fallbackReason = geminiResult.fallbackReason ?? "GEMINI_FAILED";
-      console.error("[nescAU] fallback:", fallbackReason);
+      console.error(
+        "[nescAU] fallback:",
+        fallbackReason,
+        geminiResult.status ? `(status=${geminiResult.status})` : "",
+        geminiResult.errorMessage ?? ""
+      );
       const reply = buildFallbackReply({
         question: message,
         commercial,
@@ -1056,6 +1218,7 @@ ${knowledgeText}${executiveBlock}`;
         reply: geminiResult.text,
         source: usedModel,
         engine: "gemini" as const,
+        ...(canSeeDiagnostics ? { modelUsed: usedModel } : {}),
       },
       { status: 200 }
     );
