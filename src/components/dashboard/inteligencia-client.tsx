@@ -26,6 +26,8 @@ interface InteligenciaClientProps {
   initialData: BranchIntelligencePayload;
   tenantName: string;
   canViewProactiveCenter?: boolean;
+  canUseExecutiveAnalysis?: boolean;
+  canUseMarketRadar?: boolean;
 }
 
 const MONTH_OPTIONS = [
@@ -67,6 +69,8 @@ export function InteligenciaClient({
   initialData,
   tenantName,
   canViewProactiveCenter = false,
+  canUseExecutiveAnalysis = false,
+  canUseMarketRadar = false,
 }: InteligenciaClientProps) {
   const [data] = useState<BranchIntelligencePayload>(initialData);
 
@@ -281,7 +285,9 @@ export function InteligenciaClient({
       </div>
 
       {/* Central Proativa da nescAU */}
-      {canViewProactiveCenter ? <NescauProactiveCenter /> : null}
+      {canViewProactiveCenter ? (
+        <NescauProactiveCenter canUseMarketRadar={canUseMarketRadar} />
+      ) : null}
 
       {/* SEÇÃO 1 — RESUMO FINANCEIRO & EVOLUÇÃO (Exclusivo Admin / Gerente) */}
       {financial ? (
@@ -301,19 +307,21 @@ export function InteligenciaClient({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleRequestExecutiveAnalysis}
-              disabled={analysisLoading}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#653B19] disabled:opacity-60"
-            >
-              {analysisLoading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Sparkles className="h-4 w-4" />
-              )}
-              Pedir Análise Executiva à nescAU
-            </button>
+            {canUseExecutiveAnalysis ? (
+              <button
+                type="button"
+                onClick={handleRequestExecutiveAnalysis}
+                disabled={analysisLoading}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#7C4A21] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#653B19] disabled:opacity-60"
+              >
+                {analysisLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                Pedir Análise Executiva à nescAU
+              </button>
+            ) : null}
           </div>
 
           {analysisError ? (

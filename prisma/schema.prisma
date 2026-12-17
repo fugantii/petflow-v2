@@ -129,10 +129,29 @@ model Tenant {
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
 
+  // Comercial / Faturamento SaaS PetFlow
+  isBillable    Boolean  @default(true)
+  planName      String   @default("PetFlow Pro")
+  monthlyFee    Float    @default(0)
+  billingDueDay Int      @default(10)
+  billingStatus String   @default("TRIAL")
+  billingNotes  String?
+
+  // Controle Modular e Níveis da nescAU
+  nescauEnabledForTutors         Boolean @default(true)
+  nescauEnabledForStaff          Boolean @default(true)
+  nescauPausedForTutorsByTenant  Boolean @default(false)
+  nescauBasicFaqEnabled          Boolean @default(true)
+  nescauOperationsEnabled        Boolean @default(true)
+  nescauFinancialEnabled         Boolean @default(true)
+  nescauProactiveEnabled         Boolean @default(true)
+  nescauMarketRadarEnabled       Boolean @default(true)
+
   branches           Branch[]
   users              User[]
   tutors             Tutor[]
   coTutors           CoTutor[]
+  coTutorRequests    CoTutorRequest[]
   dogs               Dog[]
   dogTutorLinks      DogTutorLink[]
   vaccineRecords     VaccineRecord[]
@@ -152,6 +171,7 @@ model Tenant {
   nescauInsights     NescauInsight[]
   replacementCredits ReplacementCredit[]
   replacementRequests ReplacementRequest[]
+  saasInvoices       SaasInvoice[]
 }
 
 model Branch {
@@ -208,6 +228,7 @@ model Branch {
   nescauInsights     NescauInsight[]
   replacementCredits ReplacementCredit[]
   replacementRequests ReplacementRequest[]
+  coTutorRequests    CoTutorRequest[]
 
   @@index([tenantId])
 }
@@ -245,6 +266,8 @@ model User {
   requestedReplacements      ReplacementRequest[] @relation("RequestedReplacements")
   reviewedReplacements       ReplacementRequest[] @relation("ReviewedReplacements")
   actedNescauInsights        NescauInsight[]      @relation("ActedNescauInsights")
+  requestedCoTutorRequests   CoTutorRequest[]     @relation("RequestedCoTutorRequests")
+  reviewedCoTutorRequests    CoTutorRequest[]     @relation("ReviewedCoTutorRequests")
 
   @@index([tenantId])
 }
@@ -295,25 +318,68 @@ model Tutor {
   nescauInsights    NescauInsight[]
   replacementCredits  ReplacementCredit[]
   replacementRequests ReplacementRequest[]
+  coTutorRequests     CoTutorRequest[]
 
   @@index([tenantId, branchId])
 }
 
 model CoTutor {
-  id           String  @id @default(cuid())
+  id           String    @id @default(cuid())
   tenantId     String
   tutorId      String
-  userId       String? @unique
+  userId       String?   @unique
   name         String
   email        String
   phone        String
   relationship String
+  cpfEncrypted String?
+  cpfHash      String?
+  cpfMasked    String?
+  cpfConsentAt DateTime?
+  cpfPurpose   String?
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
   user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, tutorId])
+  @@index([tenantId, cpfHash])
+}
+
+model CoTutorRequest {
+  id                      String    @id @default(cuid())
+  tenantId                String
+  branchId                String
+  requestedByTutorId      String
+  requestedByUserId       String
+  dogIdsJson              Json
+  fullName                String
+  email                   String
+  phone                   String
+  relationship            String?
+  cpfEncrypted            String?
+  cpfHash                 String?
+  cpfMasked               String?
+  cpfConsentAt            DateTime?
+  thirdPartyAuthConfirmed Boolean   @default(false)
+  tutorNote               String?
+  status                  String    @default("PENDING")
+  adminNote               String?
+  reviewedByUserId        String?
+  reviewedAt              DateTime?
+  createdCoTutorUserId    String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  tenant           Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch           Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  requestedByTutor Tutor  @relation(fields: [requestedByTutorId], references: [id], onDelete: Cascade)
+  requestedByUser  User   @relation("RequestedCoTutorRequests", fields: [requestedByUserId], references: [id], onDelete: Cascade)
+  reviewedByUser   User?  @relation("ReviewedCoTutorRequests", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, branchId, status])
+  @@index([requestedByTutorId, status])
+  @@index([tenantId, cpfHash])
 }
 
 model Dog {
@@ -813,4 +879,57 @@ model ReplacementRequest {
 
   @@index([tenantId, branchId, status])
   @@index([tutorId, status])
+}
+
+// ============================================================================
+// 7. FINANCEIRO SAAS PETFLOW (EXCLUSIVO SUPER-ADMIN)
+// ============================================================================
+
+model PlatformBillingSettings {
+  id               String   @id @default("default")
+  companyName      String   @default("PetFlow")
+  pixKey           String?
+  pixKeyType       String?
+  pixRecipientName String?
+  pixCity          String?  @default("SAO PAULO")
+  defaultDueDay    Int      @default(10)
+  billingEmail     String?
+  notes            String?
+  updatedAt        DateTime @updatedAt
+}
+
+model SaasInvoice {
+  id                     String    @id @default(cuid())
+  tenantId               String
+  referenceMonth         String
+  description            String
+  amount                 Float
+  dueDate                DateTime
+  status                 String    @default("PENDING")
+  paidAt                 DateTime?
+  paymentMethod          String?
+  paymentProofUrl        String?   @db.Text
+  paymentProofUploadedAt DateTime?
+  paymentProofStatus     String    @default("NONE")
+  adminNote              String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, referenceMonth])
+  @@index([status, dueDate])
+}
+
+model SaasExpense {
+  id             String   @id @default(cuid())
+  category       String
+  description    String
+  amount         Float
+  referenceMonth String
+  expenseDate    DateTime
+  status         String   @default("PAID")
+  createdAt      DateTime @default(now())
+
+  @@index([referenceMonth, status])
 }

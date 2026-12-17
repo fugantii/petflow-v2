@@ -11,11 +11,14 @@ import {
   CalendarDays,
   CheckCircle2,
   Dog as DogIcon,
+  Eye,
+  EyeOff,
   FileCheck2,
   FileSignature,
   Plus,
   ShieldCheck,
   Sparkles,
+  UserPlus,
   XCircle,
 } from "lucide-react";
 import type { ContractStatus, HotelReservationStatus } from "@prisma/client";
@@ -105,12 +108,28 @@ export interface ReplacementOrderItem {
   maxDaycareCapacity: number;
 }
 
+export interface CoTutorOrderItem {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  relationship: string;
+  dogNames: string[];
+  tutorName: string;
+  tutorPhone: string;
+  cpfMasked: string | null;
+  cpfConsentAt: string | null;
+  tutorNote: string | null;
+  createdAt: string;
+}
+
 interface OrdersClientProps {
-  initialTab: "hotel" | "banhos" | "reposicoes";
+  initialTab: "hotel" | "banhos" | "reposicoes" | "cotutores";
   initialOpenNewHotelModal?: boolean;
   hotelReservations: HotelOrderItem[];
   bathRequests: BathRequestItem[];
   replacementRequests?: ReplacementOrderItem[];
+  coTutorRequests?: CoTutorOrderItem[];
   hotelTutorOptions?: HotelTutorOption[];
   activeHotelRanges?: HotelOccupancyRange[];
   bathDogOptions?: NewBathDogOption[];
@@ -142,6 +161,7 @@ export function OrdersClient({
   hotelReservations,
   bathRequests,
   replacementRequests = [],
+  coTutorRequests = [],
   hotelTutorOptions = [],
   activeHotelRanges = [],
   bathDogOptions = [],
@@ -152,7 +172,16 @@ export function OrdersClient({
   maxHotelCapacity = 15,
 }: OrdersClientProps) {
   const router = useRouter();
-  const [tab, setTab] = useState<"hotel" | "banhos" | "reposicoes">(initialTab);
+  const [tab, setTab] = useState<"hotel" | "banhos" | "reposicoes" | "cotutores">(initialTab);
+  const [coTutorRevealedCpfs, setCoTutorRevealedCpfs] = useState<Record<string, string>>({});
+  const [rejectingCoTutorId, setRejectingCoTutorId] = useState<string | null>(null);
+  const [coTutorRejectReason, setCoTutorRejectReason] = useState("");
+  const [processingCoTutorId, setProcessingCoTutorId] = useState<string | null>(null);
+  const [oneTimeCoTutorPassword, setOneTimeCoTutorPassword] = useState<{
+    name: string;
+    email: string;
+    password: string;
+  } | null>(null);
   const [hotelStatusFilter, setHotelStatusFilter] = useState<
     "ALL" | "PENDING" | "UPCOMING"
   >("ALL");
@@ -176,6 +205,108 @@ export function OrdersClient({
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  async function handleRevealCoTutorRequestCpf(id: string) {
+    if (coTutorRevealedCpfs[id]) {
+      setCoTutorRevealedCpfs((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      return;
+    }
+    const res = await fetch(`/api/co-tutor-requests/${id}/cpf`, {
+      cache: "no-store",
+    });
+    const json = (await res.json()) as { cpf?: string; error?: string };
+    if (!res.ok || !json.cpf) {
+      setFeedback({
+        type: "error",
+        text: json.error ?? "Não foi possível revelar o CPF.",
+      });
+      return;
+    }
+    setCoTutorRevealedCpfs((prev) => ({ ...prev, [id]: json.cpf! }));
+  }
+
+  async function handleApproveCoTutor(req: CoTutorOrderItem) {
+    setProcessingCoTutorId(req.id);
+    setFeedback(null);
+    setOneTimeCoTutorPassword(null);
+    try {
+      const res = await fetch(`/api/co-tutor-requests/${req.id}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = (await res.json()) as {
+        message?: string;
+        error?: string;
+        oneTimeTempPassword?: string | null;
+      };
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: json.error ?? "Erro ao aprovar solicitação.",
+        });
+        return;
+      }
+      if (json.oneTimeTempPassword) {
+        setOneTimeCoTutorPassword({
+          name: req.fullName,
+          email: req.email,
+          password: json.oneTimeTempPassword,
+        });
+      }
+      setFeedback({
+        type: "success",
+        text: json.message ?? "Co-tutor aprovado!",
+      });
+      window.dispatchEvent(new Event("petflow-alerts-refresh"));
+      window.dispatchEvent(new Event("petflow:pending-orders"));
+      router.refresh();
+    } finally {
+      setProcessingCoTutorId(null);
+    }
+  }
+
+  async function handleRejectCoTutor(id: string) {
+    if (!coTutorRejectReason.trim()) {
+      setFeedback({
+        type: "error",
+        text: "Informe o motivo da recusa para o tutor.",
+      });
+      return;
+    }
+    setProcessingCoTutorId(id);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/co-tutor-requests/${id}/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ adminNote: coTutorRejectReason.trim() }),
+      });
+      const json = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: json.error ?? "Erro ao recusar solicitação.",
+        });
+        return;
+      }
+      setRejectingCoTutorId(null);
+      setCoTutorRejectReason("");
+      setFeedback({
+        type: "success",
+        text: json.message ?? "Solicitação recusada.",
+      });
+      window.dispatchEvent(new Event("petflow-alerts-refresh"));
+      window.dispatchEvent(new Event("petflow:pending-orders"));
+      router.refresh();
+    } finally {
+      setProcessingCoTutorId(null);
+    }
+  }
 
   const [rateOverrides, setRateOverrides] = useState<Record<string, string>>(
     () => {
@@ -423,6 +554,30 @@ export function OrdersClient({
                 }`}
               >
                 {replacementRequests.length}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("cotutores")}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+              tab === "cotutores"
+                ? "bg-[#7C4A21] text-white"
+                : "text-[#6D4C41] hover:bg-[#FAF6F0]"
+            }`}
+          >
+            <UserPlus className="h-4 w-4" />
+            Co-tutores
+            {coTutorRequests.length > 0 ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  tab === "cotutores"
+                    ? "bg-white text-[#7C4A21]"
+                    : "bg-amber-500 text-white"
+                }`}
+              >
+                {coTutorRequests.length}
               </span>
             ) : null}
           </button>
@@ -992,6 +1147,146 @@ export function OrdersClient({
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleRejectReplacement(req.id)}
+                        className="cursor-pointer rounded-xl bg-[#8E2A20] px-4 py-2 text-xs font-bold text-white hover:bg-[#701F17] disabled:opacity-50"
+                      >
+                        Confirmar Recusa
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+        </section>
+      )}
+
+      {tab === "cotutores" && (
+        <section className="space-y-4">
+          {oneTimeCoTutorPassword ? (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900">
+              <p className="font-bold">
+                Senha temporária gerada para {oneTimeCoTutorPassword.name} ({oneTimeCoTutorPassword.email}):
+              </p>
+              <p className="mt-1 font-mono text-sm font-bold text-[#7C4A21]">
+                {oneTimeCoTutorPassword.password}
+              </p>
+              <p className="mt-1 text-[11px]">
+                Exibida uma única vez porque o envio automático de e-mail não está ativo ou falhou. Repasse com segurança ao co-tutor.
+              </p>
+            </div>
+          ) : null}
+
+          {coTutorRequests.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#DFD2C0] bg-white p-8 text-center text-sm text-[#6D4C41]">
+              Nenhuma solicitação de co-tutor aguardando aprovação.
+            </div>
+          ) : (
+            coTutorRequests.map((req) => {
+              const isBusy = processingCoTutorId === req.id;
+              const isRejecting = rejectingCoTutorId === req.id;
+              return (
+                <div
+                  key={req.id}
+                  className="space-y-3 rounded-2xl border border-[#E6D9C8] bg-white p-5 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-bold text-[#3E2723]">
+                          {req.fullName}
+                        </h3>
+                        <span className="rounded-full bg-[#EFE6DA] px-2.5 py-0.5 text-xs font-semibold text-[#7C4A21]">
+                          {req.relationship}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#6D4C41]">
+                        Solicitado por: <strong>{req.tutorName}</strong> ({req.tutorPhone})
+                      </p>
+                      <p className="text-xs text-[#6D4C41]">
+                        E-mail: {req.email} • Telefone: {req.phone}
+                      </p>
+                      <p className="text-xs text-[#6D4C41]">
+                        Cães vinculados: <strong>{req.dogNames.join(", ")}</strong>
+                      </p>
+                      {req.cpfMasked ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <span className="rounded bg-[#FAF6F0] px-2 py-0.5 font-mono text-xs text-[#3E2723]">
+                            CPF: {coTutorRevealedCpfs[req.id] ?? req.cpfMasked}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleRevealCoTutorRequestCpf(req.id)}
+                            className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[#7C4A21] hover:underline"
+                          >
+                            {coTutorRevealedCpfs[req.id] ? (
+                              <>
+                                <EyeOff className="h-3.5 w-3.5" />
+                                Ocultar CPF
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="h-3.5 w-3.5" />
+                                Revelar CPF
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      ) : null}
+                      {req.cpfConsentAt ? (
+                        <p className="text-[11px] text-[#6D4C41]">
+                          Consentimento LGPD em {formatDateBR(req.cpfConsentAt)}
+                        </p>
+                      ) : null}
+                      {req.tutorNote ? (
+                        <p className="rounded-lg bg-[#FAF6F0] px-2.5 py-1.5 text-xs text-[#3E2723]">
+                          Obs. do tutor: {req.tutorNote}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleApproveCoTutor(req)}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        Aprovar e Liberar Acesso
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setRejectingCoTutorId(isRejecting ? null : req.id);
+                          setCoTutorRejectReason("");
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E5B8B2] bg-white px-4 py-2 text-xs font-semibold text-[#8E2A20] hover:bg-[#FDF3F2]"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        Recusar
+                      </button>
+                    </div>
+                  </div>
+
+                  {isRejecting ? (
+                    <div className="flex flex-wrap items-end gap-2 rounded-xl border border-[#E5B8B2] bg-[#FAF6F0] p-3">
+                      <div className="min-w-[240px] flex-1">
+                        <label className="mb-1 block text-[11px] font-semibold text-[#8E2A20]">
+                          Motivo da recusa (enviado ao tutor; dados de CPF serão descartados) *
+                        </label>
+                        <input
+                          type="text"
+                          value={coTutorRejectReason}
+                          onChange={(e) => setCoTutorRejectReason(e.target.value)}
+                          placeholder="Ex.: Necessário confirmar documento na recepção..."
+                          className="w-full rounded-xl border border-[#DFD2C0] bg-white px-3 py-2 text-xs text-[#3E2723]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleRejectCoTutor(req.id)}
                         className="cursor-pointer rounded-xl bg-[#8E2A20] px-4 py-2 text-xs font-bold text-white hover:bg-[#701F17] disabled:opacity-50"
                       >
                         Confirmar Recusa

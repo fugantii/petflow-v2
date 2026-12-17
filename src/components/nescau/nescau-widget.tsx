@@ -25,6 +25,9 @@ interface NescauWidgetProps {
   isSuperAdmin?: boolean;
   canSeeDiagnostics?: boolean;
   canSeeExecutiveChips?: boolean;
+  canUseBasicFaq?: boolean;
+  canUseOperations?: boolean;
+  canUseFinancial?: boolean;
 }
 
 const QUICK_START_CHIPS = [
@@ -34,12 +37,13 @@ const QUICK_START_CHIPS = [
   "Curiosidade sobre lobos e cães",
 ] as const;
 
-const EXECUTIVE_QUICK_CHIPS = [
-  "Resumo financeiro do mês",
+const OPERATIONAL_QUICK_CHIPS = [
   "Picos de entrada e saída",
   "Cães nos próximos feriados",
   "Aniversariantes do mês",
 ] as const;
+
+const FINANCIAL_QUICK_CHIPS = ["Resumo financeiro do mês"] as const;
 
 interface BrowserSpeechRecognition {
   lang: string;
@@ -69,7 +73,19 @@ export function NescauWidget({
   isSuperAdmin = false,
   canSeeDiagnostics = false,
   canSeeExecutiveChips = false,
+  canUseBasicFaq = true,
+  canUseOperations,
+  canUseFinancial,
 }: NescauWidgetProps) {
+  const showFinancialChips =
+    contextMode === "dashboard" && (canUseFinancial ?? canSeeExecutiveChips);
+  const showOperationalChips =
+    contextMode === "dashboard" && (canUseOperations ?? canSeeExecutiveChips);
+  const visibleQuickChips = [
+    ...(showFinancialChips ? FINANCIAL_QUICK_CHIPS : []),
+    ...(showOperationalChips ? OPERATIONAL_QUICK_CHIPS : []),
+    ...(canUseBasicFaq ? QUICK_START_CHIPS : []),
+  ];
   const showDiagnostics = canSeeDiagnostics || isSuperAdmin;
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
@@ -393,12 +409,9 @@ export function NescauWidget({
               );
             })}
 
-            {messages.length === 1 && !isLoading ? (
+            {messages.length === 1 && !isLoading && visibleQuickChips.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {(canSeeExecutiveChips && contextMode === "dashboard"
-                  ? [...EXECUTIVE_QUICK_CHIPS, ...QUICK_START_CHIPS]
-                  : QUICK_START_CHIPS
-                ).map((chip) => (
+                {visibleQuickChips.map((chip) => (
                   <button
                     key={chip}
                     type="button"

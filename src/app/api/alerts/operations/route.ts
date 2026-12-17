@@ -13,9 +13,10 @@ import {
   getPresentAttendancesForToday,
 } from "@/lib/diary-helpers";
 import {
-  canManageFinancialAndHR,
-  canManageOperationsAdmin,
-} from "@/lib/permissions";
+  getTenantNescauFlags,
+  resolveNescauAccess,
+} from "@/lib/nescau-features";
+import { canManageOperationsAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -45,7 +46,9 @@ export async function GET() {
   const isMonitorOrStaff =
     ctx.jobRoles.includes("MONITOR") || ctx.role === "STAFF";
   const canManageOpsAdmin = canManageOperationsAdmin(ctx);
-  const canManageFinHR = canManageFinancialAndHR(ctx);
+  const nescauFlags = await getTenantNescauFlags(ctx.tenantId);
+  const nescauAccess = resolveNescauAccess(nescauFlags, ctx);
+  const canViewProactiveInsights = nescauAccess.canUseProactive;
 
   const unreadTutorWhere = {
     tenantId: ctx.tenantId,
@@ -66,9 +69,11 @@ export async function GET() {
     pendingHotelCount,
     pendingBathCount,
     pendingReplacementCount,
+    pendingCoTutorCount,
     latestPendingBathRow,
     latestPendingHotelRow,
     latestPendingReplacementRow,
+    latestPendingCoTutorRow,
     pendingInsightsCount,
   ] = await Promise.all([
     prisma.branch.findFirst({
@@ -171,6 +176,15 @@ export async function GET() {
         })
       : Promise.resolve(0),
     canManageOpsAdmin
+      ? prisma.coTutorRequest.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+        })
+      : Promise.resolve(0),
+    canManageOpsAdmin
       ? prisma.bathAppointment.findFirst({
           where: {
             tenantId: ctx.tenantId,
@@ -220,7 +234,24 @@ export async function GET() {
           orderBy: { createdAt: "desc" },
         })
       : Promise.resolve(null),
-    canManageFinHR
+    canManageOpsAdmin
+      ? prisma.coTutorRequest.findFirst({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+          select: {
+            id: true,
+            fullName: true,
+            relationship: true,
+            createdAt: true,
+            requestedByTutor: { select: { name: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve(null),
+    canViewProactiveInsights
       ? prisma.nescauInsight.count({
           where: {
             tenantId: ctx.tenantId,
@@ -354,7 +385,10 @@ export async function GET() {
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
   const pendingOrdersCount =
-    pendingHotelCount + pendingBathCount + pendingReplacementCount;
+    pendingHotelCount +
+    pendingBathCount +
+    pendingReplacementCount +
+    pendingCoTutorCount;
 
   const latestPendingBathRequest =
     canManageOpsAdmin && latestPendingBathRow
@@ -388,6 +422,17 @@ export async function GET() {
         }
       : null;
 
+  const latestPendingCoTutorRequest =
+    canManageOpsAdmin && latestPendingCoTutorRow
+      ? {
+          id: latestPendingCoTutorRow.id,
+          fullName: latestPendingCoTutorRow.fullName,
+          relationship: latestPendingCoTutorRow.relationship ?? "Autorizado(a)",
+          tutorName: latestPendingCoTutorRow.requestedByTutor.name,
+          createdAt: latestPendingCoTutorRow.createdAt.toISOString(),
+        }
+      : null;
+
   return NextResponse.json({
     branchId: branch.id,
     branchName: branch.name,
@@ -411,11 +456,13 @@ export async function GET() {
     pendingHotelCount,
     pendingBathCount,
     pendingReplacementCount,
+    pendingCoTutorCount,
     pendingOrdersCount,
     pendingInsightsCount,
     latestPendingBathRequest,
     latestPendingHotelReservation,
     latestPendingReplacementRequest,
+    latestPendingCoTutorRequest,
   });
   } catch (err) {
     console.error("Erro ao consultar alertas operacionais:", err);

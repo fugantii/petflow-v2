@@ -9,6 +9,7 @@ import {
   type TutorActivePickupNotice,
   type TutorApprovedAdaptationItem,
   type TutorBathOrderSummary,
+  type TutorCoTutorRequestSummary,
   type TutorCoTutorSummary,
   type TutorContractSummary,
   type TutorDogCardData,
@@ -27,6 +28,10 @@ import { getSaoPauloDayBounds, getSaoPauloTodayDateString } from "@/lib/date";
 import { resolveLedgerItemsBreakdown } from "@/lib/finance-breakdown";
 import { formatDisplayGreetingName } from "@/lib/format";
 import { sanitizeContractHtml } from "@/lib/html-security";
+import {
+  getTenantNescauFlags,
+  resolveNescauAccess,
+} from "@/lib/nescau-features";
 import { generatePixBrCode, normalizePixKey } from "@/lib/pix";
 import { extractBranchPricing, getSaoPauloCurrentMonthString } from "@/lib/pricing";
 import { prisma } from "@/lib/prisma";
@@ -52,6 +57,9 @@ export default async function TutorPortalPage() {
 
   const isInternalAlsoTutor = ctx.role !== "TUTOR";
   const greetingName = formatDisplayGreetingName(ctx.name);
+
+  const nescauFlags = await getTenantNescauFlags(ctx.tenantId);
+  const nescauAccess = resolveNescauAccess(nescauFlags, ctx);
 
   // Busca Tutor principal ou CoTutor vinculado ao usuário logado dentro do tenant
   const [directTutor, coTutorLinks] = await Promise.all([
@@ -230,6 +238,7 @@ export default async function TutorPortalPage() {
     rawDirectMessages,
     rawReplacementCredits,
     rawReplacementRequests,
+    rawCoTutorRequests,
   ] =
     tutorIds.length > 0
       ? await Promise.all([
@@ -453,8 +462,29 @@ export default async function TutorPortalPage() {
             orderBy: { createdAt: "desc" },
             take: 20,
           }),
+          directTutor
+            ? prisma.coTutorRequest.findMany({
+                where: {
+                  tenantId: ctx.tenantId,
+                  requestedByTutorId: directTutor.id,
+                },
+                select: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  phone: true,
+                  relationship: true,
+                  cpfMasked: true,
+                  status: true,
+                  adminNote: true,
+                  createdAt: true,
+                },
+                orderBy: { createdAt: "desc" },
+                take: 15,
+              })
+            : Promise.resolve([]),
         ])
-      : [[], [], [], [], [], [], [], [], [], [], [], [], []];
+      : [[], [], [], [], [], [], [], [], [], [], [], [], [], []];
 
   const todayDiaryByDogId = new Map<string, (typeof todayDiaryRows)[number]>();
   for (const row of todayDiaryRows) {
@@ -576,7 +606,22 @@ export default async function TutorPortalPage() {
     relationship: c.relationship,
     phone: c.phone,
     email: c.email,
+    cpfMasked: c.cpfMasked,
   }));
+
+  const coTutorRequests: TutorCoTutorRequestSummary[] = rawCoTutorRequests.map(
+    (r) => ({
+      id: r.id,
+      fullName: r.fullName,
+      email: r.email,
+      phone: r.phone,
+      relationship: r.relationship ?? "Autorizado(a)",
+      cpfMasked: r.cpfMasked,
+      status: r.status,
+      adminNote: r.adminNote,
+      createdAt: r.createdAt.toISOString(),
+    })
+  );
 
   const approvedAdaptations: TutorApprovedAdaptationItem[] =
     rawApprovedAdaptations.map((att) => ({
@@ -784,6 +829,8 @@ export default async function TutorPortalPage() {
           recentBaths={recentBaths}
           recentHotelReservations={recentHotelReservations}
           coTutors={coTutors}
+          coTutorRequests={coTutorRequests}
+          isPrimaryTutor={Boolean(directTutor)}
           approvedAdaptations={approvedAdaptations}
           contracts={contracts}
           ledgerEntries={ledgerEntries}
@@ -814,16 +861,19 @@ export default async function TutorPortalPage() {
         </div>
       </footer>
 
-      <NescauWidget
-        contextMode="tutor"
-        tenantName={ctx.tenant?.name ?? "PetFlow"}
-        isSuperAdmin={ctx.isSuperAdmin}
-        canSeeDiagnostics={
-          ctx.isSuperAdmin ||
-          ctx.role === "SUPER_ADMIN" ||
-          ctx.role === "TENANT_ADMIN"
-        }
-      />
+      {nescauAccess.isTutor ? (
+        <NescauWidget
+          contextMode="tutor"
+          tenantName={ctx.tenant?.name ?? "PetFlow"}
+          isSuperAdmin={ctx.isSuperAdmin}
+          canUseBasicFaq={nescauAccess.canUseBasicFaq}
+          canSeeDiagnostics={
+            ctx.isSuperAdmin ||
+            ctx.role === "SUPER_ADMIN" ||
+            ctx.role === "TENANT_ADMIN"
+          }
+        />
+      ) : null}
     </div>
   );
 }

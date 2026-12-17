@@ -489,3 +489,123 @@ export async function sendPresentationEmail(params: {
       : {}),
   };
 }
+
+export async function sendSaasInvoiceEmail(params: {
+  to: string;
+  recipientName: string;
+  tenantName: string;
+  referenceMonth: string;
+  description: string;
+  amountLabel: string;
+  dueDateLabel: string;
+  pixCode?: string | null;
+}): Promise<SendMailResult> {
+  const settingsUrl = `${getAppBaseUrl()}/dashboard/configuracoes`;
+  const safeName = escapeHtml(params.recipientName);
+  const safeTenant = escapeHtml(params.tenantName);
+  const safeDesc = escapeHtml(params.description);
+  const safeAmount = escapeHtml(params.amountLabel);
+  const safeDue = escapeHtml(params.dueDateLabel);
+  const safePix = params.pixCode ? escapeHtml(params.pixCode) : null;
+  const safeUrl = escapeHtml(settingsUrl);
+
+  const html = buildEmailLayout({
+    tenantName: "PetFlow SaaS",
+    title: `Fatura ${params.referenceMonth} — ${params.tenantName}`,
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3E2723;">
+        Olá, <strong>${safeName}</strong>! A fatura da assinatura PetFlow da unidade <strong>${safeTenant}</strong> está disponível.
+      </p>
+      <div style="margin:16px 0;padding:14px;background-color:#FAF6F0;border:1px solid #E6D9C8;border-radius:12px;font-size:13px;line-height:1.7;">
+        <div><strong>Descrição:</strong> ${safeDesc}</div>
+        <div><strong>Referência:</strong> ${escapeHtml(params.referenceMonth)}</div>
+        <div><strong>Vencimento:</strong> ${safeDue}</div>
+        <div><strong>Valor:</strong> ${safeAmount}</div>
+      </div>
+      ${
+        safePix
+          ? `<div style="margin:16px 0;padding:12px;background-color:#FAF6F0;border:1px dashed #7C4A21;border-radius:10px;font-size:12px;word-break:break-all;">
+              <strong>Pix Copia e Cola:</strong><br />
+              <code>${safePix}</code>
+            </div>`
+          : ""
+      }
+      <p style="margin:0 0 18px 0;">
+        <a href="${safeUrl}" style="display:inline-block;background-color:#7C4A21;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px;">
+          Acessar Minha Assinatura
+        </a>
+      </p>
+    `,
+  });
+
+  const text = [
+    `Olá, ${params.recipientName}!`,
+    `Fatura PetFlow SaaS (${params.tenantName}) — ${params.referenceMonth}`,
+    `Descrição: ${params.description}`,
+    `Vencimento: ${params.dueDateLabel}`,
+    `Valor: ${params.amountLabel}`,
+    ...(params.pixCode ? ["", `Pix Copia e Cola: ${params.pixCode}`] : []),
+    "",
+    `Acesse Minha Assinatura: ${settingsUrl}`,
+  ].join("\n");
+
+  return sendSingleEmail({
+    to: params.to,
+    subject: `Fatura PetFlow ${params.referenceMonth} — ${params.tenantName}`,
+    text,
+    html,
+  });
+}
+
+export async function sendCoTutorWelcomeEmail(params: {
+  to: string;
+  recipientName: string;
+  tenantName: string;
+  tenantSlug: string;
+  tempPassword: string;
+  primaryTutorName: string;
+}): Promise<SendMailResult> {
+  const loginUrl = `${getAppBaseUrl()}/login/${params.tenantSlug}`;
+  const safeName = escapeHtml(params.recipientName);
+  const safePrimary = escapeHtml(params.primaryTutorName);
+  const safeEmail = escapeHtml(params.to);
+  const safePwd = escapeHtml(params.tempPassword);
+  const safeUrl = escapeHtml(loginUrl);
+
+  const html = buildEmailLayout({
+    tenantName: params.tenantName,
+    title: "Seu acesso de Co-tutor foi aprovado!",
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3E2723;">
+        Olá, <strong>${safeName}</strong>! Seu cadastro como co-tutor(a) vinculado(a) a <strong>${safePrimary}</strong> foi aprovado pela equipe de <strong>${escapeHtml(params.tenantName)}</strong>.
+      </p>
+      <div style="margin:18px 0;padding:16px;background-color:#FAF6F0;border:1px solid #E6D9C8;border-radius:12px;font-size:14px;line-height:1.7;">
+        <div><strong>E-mail de login:</strong> ${safeEmail}</div>
+        <div><strong>Senha temporária:</strong> <code style="background:#FFFFFF;padding:2px 8px;border-radius:6px;border:1px solid #DFD2C0;font-weight:700;color:#7C4A21;">${safePwd}</code></div>
+      </div>
+      <p style="margin:0 0 20px 0;font-size:13px;line-height:1.5;color:#6D4C41;">
+        No primeiro acesso, recomendamos alterar sua senha no Portal do Tutor.
+      </p>
+      <p style="margin:0 0 18px 0;">
+        <a href="${safeUrl}" style="display:inline-block;background-color:#7C4A21;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px;">
+          Acessar Portal do Tutor
+        </a>
+      </p>
+    `,
+  });
+
+  const text = [
+    `Olá, ${params.recipientName}!`,
+    `Seu acesso como co-tutor(a) em ${params.tenantName} foi aprovado.`,
+    `E-mail: ${params.to}`,
+    `Senha temporária: ${params.tempPassword}`,
+    `Acesse: ${loginUrl}`,
+  ].join("\n");
+
+  return sendSingleEmail({
+    to: params.to,
+    subject: `Acesso de Co-tutor aprovado — ${params.tenantName}`,
+    text,
+    html,
+  });
+}

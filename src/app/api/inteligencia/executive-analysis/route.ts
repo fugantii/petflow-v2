@@ -4,6 +4,10 @@ import {
   type NescauExecutiveSummary,
 } from "@/lib/analytics";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
+import {
+  getTenantNescauFlags,
+  resolveNescauAccess,
+} from "@/lib/nescau-features";
 import { canManageFinancialAndHR } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
@@ -76,6 +80,15 @@ export async function POST() {
       return NextResponse.json(
         { error: "Nenhuma filial ativa selecionada." },
         { status: 400 }
+      );
+    }
+
+    const nescauFlags = await getTenantNescauFlags(ctx.tenantId);
+    const nescauAccess = resolveNescauAccess(nescauFlags, ctx);
+    if (!nescauAccess.canUseFinancial) {
+      return NextResponse.json(
+        { error: "O módulo de Análise Financeira Executiva da nescAU não está habilitado para esta unidade." },
+        { status: 403 }
       );
     }
 

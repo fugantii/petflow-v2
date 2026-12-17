@@ -1,8 +1,13 @@
 import { redirect } from "next/navigation";
 import { BranchSettingsClient } from "@/components/dashboard/branch-settings-client";
 import type { BranchItem } from "@/components/dashboard/team-branch-client";
+import {
+  TenantSubscriptionSection,
+  type TenantSubscriptionInvoiceItem,
+} from "@/components/dashboard/tenant-subscription-section";
 import { requireScopedAuthContext } from "@/lib/auth-context";
 import { canManageFinancialAndHR } from "@/lib/permissions";
+import { generatePixBrCode, normalizePixKey } from "@/lib/pix";
 import { prisma } from "@/lib/prisma";
 
 export default async function ConfiguracoesPage() {
@@ -12,12 +17,62 @@ export default async function ConfiguracoesPage() {
     redirect("/dashboard");
   }
 
-  const rawBranch = await prisma.branch.findFirst({
-    where: {
-      id: ctx.branchId,
-      tenantId: ctx.tenantId,
-    },
-  });
+  const isTenantAdminOrSupport =
+    ctx.role === "TENANT_ADMIN" ||
+    (ctx.isSuperAdmin && ctx.isSupportMode);
+
+  const [rawBranch, tenantSub, platformSettings, rawSaasInvoices] =
+    await Promise.all([
+      prisma.branch.findFirst({
+        where: {
+          id: ctx.branchId,
+          tenantId: ctx.tenantId,
+        },
+      }),
+      isTenantAdminOrSupport
+        ? prisma.tenant.findUnique({
+            where: { id: ctx.tenantId },
+            select: {
+              planName: true,
+              isBillable: true,
+              monthlyFee: true,
+              billingStatus: true,
+              nescauEnabledForTutors: true,
+              nescauPausedForTutorsByTenant: true,
+              nescauEnabledForStaff: true,
+              nescauBasicFaqEnabled: true,
+              nescauOperationsEnabled: true,
+              nescauFinancialEnabled: true,
+              nescauProactiveEnabled: true,
+              nescauMarketRadarEnabled: true,
+            },
+          })
+        : Promise.resolve(null),
+      isTenantAdminOrSupport
+        ? prisma.platformBillingSettings.findUnique({
+            where: { id: "default" },
+          })
+        : Promise.resolve(null),
+      isTenantAdminOrSupport
+        ? prisma.saasInvoice.findMany({
+            where: { tenantId: ctx.tenantId },
+            orderBy: [{ referenceMonth: "desc" }, { dueDate: "desc" }],
+            take: 12,
+            select: {
+              id: true,
+              referenceMonth: true,
+              description: true,
+              amount: true,
+              dueDate: true,
+              status: true,
+              paidAt: true,
+              paymentProofStatus: true,
+              paymentProofUploadedAt: true,
+              adminNote: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
 
   if (!rawBranch) {
     redirect("/dashboard");
@@ -58,5 +113,62 @@ export default async function ConfiguracoesPage() {
     pixCity: rawBranch.pixCity,
   };
 
-  return <BranchSettingsClient key={branch.id} branch={branch} />;
+  const normalizedPlatformKey = platformSettings?.pixKey
+    ? normalizePixKey(platformSettings.pixKey, platformSettings.pixKeyType)
+    : "";
+
+  const subscriptionInvoices: TenantSubscriptionInvoiceItem[] = rawSaasInvoices.map(
+    (inv) => ({
+      id: inv.id,
+      referenceMonth: inv.referenceMonth,
+      description: inv.description,
+      amount: inv.amount,
+      dueDate: inv.dueDate.toISOString(),
+      status: inv.status,
+      paidAt: inv.paidAt ? inv.paidAt.toISOString() : null,
+      paymentProofStatus: inv.paymentProofStatus,
+      paymentProofUploadedAt: inv.paymentProofUploadedAt
+        ? inv.paymentProofUploadedAt.toISOString()
+        : null,
+      adminNote: inv.adminNote,
+      pixCode:
+        normalizedPlatformKey && inv.amount > 0 && inv.status !== "CANCELLED"
+          ? generatePixBrCode({
+              pixKey: normalizedPlatformKey,
+              merchantName:
+                platformSettings?.pixRecipientName ||
+                platformSettings?.companyName ||
+                "PetFlow",
+              merchantCity: platformSettings?.pixCity || "SAO PAULO",
+              amount: inv.amount,
+              txid: `PFSAAS${inv.id.slice(-16)}`,
+            })
+          : null,
+    })
+  );
+
+  return (
+    <div className="space-y-8">
+      <BranchSettingsClient key={branch.id} branch={branch} />
+      {isTenantAdminOrSupport && tenantSub && (
+        <TenantSubscriptionSection
+          planName={tenantSub.planName}
+          isBillable={tenantSub.isBillable}
+          monthlyFee={tenantSub.monthlyFee}
+          billingStatus={tenantSub.billingStatus}
+          nescauModules={{
+            enabledForTutors: tenantSub.nescauEnabledForTutors,
+            pausedForTutorsByTenant: tenantSub.nescauPausedForTutorsByTenant,
+            enabledForStaff: tenantSub.nescauEnabledForStaff,
+            basicFaq: tenantSub.nescauBasicFaqEnabled,
+            operations: tenantSub.nescauOperationsEnabled,
+            financial: tenantSub.nescauFinancialEnabled,
+            proactive: tenantSub.nescauProactiveEnabled,
+            marketRadar: tenantSub.nescauMarketRadarEnabled,
+          }}
+          invoices={subscriptionInvoices}
+        />
+      )}
+    </div>
+  );
 }

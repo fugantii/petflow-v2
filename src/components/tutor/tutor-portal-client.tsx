@@ -46,6 +46,7 @@ import {
   sendOnTheWayNoticeAction,
 } from "@/app/actions/tutor-portal-actions";
 import { ChargeDetailsAccordion } from "@/components/finance/ChargeDetailsAccordion";
+import { TutorCoTutorRequestModal } from "@/components/tutor/tutor-co-tutor-request-modal";
 import {
   TutorMessagesSection,
   type TutorAnnouncementItem,
@@ -165,6 +166,19 @@ export interface TutorCoTutorSummary {
   relationship: string;
   phone: string;
   email: string;
+  cpfMasked: string | null;
+}
+
+export interface TutorCoTutorRequestSummary {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  relationship: string;
+  cpfMasked: string | null;
+  status: string;
+  adminNote: string | null;
+  createdAt: string;
 }
 
 export interface TutorApprovedAdaptationItem {
@@ -242,6 +256,8 @@ interface TutorPortalClientProps {
   recentBaths: TutorBathOrderSummary[];
   recentHotelReservations: TutorHotelOrderSummary[];
   coTutors: TutorCoTutorSummary[];
+  coTutorRequests?: TutorCoTutorRequestSummary[];
+  isPrimaryTutor?: boolean;
   approvedAdaptations: TutorApprovedAdaptationItem[];
   contracts: TutorContractSummary[];
   ledgerEntries: TutorLedgerSummary[];
@@ -340,6 +356,8 @@ export function TutorPortalClient({
   recentBaths,
   recentHotelReservations,
   coTutors,
+  coTutorRequests = [],
+  isPrimaryTutor = false,
   approvedAdaptations,
   contracts,
   ledgerEntries,
@@ -356,6 +374,8 @@ export function TutorPortalClient({
 }: TutorPortalClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [coTutorRequestModalOpen, setCoTutorRequestModalOpen] = useState(false);
+
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -2336,16 +2356,29 @@ export function TutorPortalClient({
           </div>
 
           <div className="rounded-2xl border border-[#E6D9C8] bg-white p-5 shadow-xs">
-            <div className="mb-3 flex items-center gap-2">
-              <Users className="h-4 w-4 text-[#7C4A21]" />
-              <h3 className="text-base font-bold text-[#3E2723]">
-                Co-tutores & Pessoas Autorizadas para Retirada
-              </h3>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-[#7C4A21]" />
+                <h3 className="text-base font-bold text-[#3E2723]">
+                  Co-tutores &amp; Pessoas Autorizadas para Retirada
+                </h3>
+              </div>
+              {isPrimaryTutor && dogs.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setCoTutorRequestModalOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
+                >
+                  + Solicitar Novo Co-tutor
+                </button>
+              ) : null}
             </div>
 
-            {coTutors.length === 0 && !authorizedPickupsText ? (
+            {coTutors.length === 0 &&
+            coTutorRequests.length === 0 &&
+            !authorizedPickupsText ? (
               <p className="text-xs text-[#8D6E63]">
-                Nenhum co-tutor ou pessoa autorizada adicional cadastrada. Solicite à recepção caso deseje cadastrar.
+                Nenhum co-tutor ou pessoa autorizada adicional cadastrada.
               </p>
             ) : (
               <div className="space-y-3">
@@ -2365,8 +2398,56 @@ export function TutorPortalClient({
                         <p className="mt-0.5 text-[#6D4C41]">
                           {c.phone} • {c.email}
                         </p>
+                        {c.cpfMasked ? (
+                          <p className="mt-1 font-mono text-[11px] text-[#6D4C41]">
+                            CPF: {c.cpfMasked}
+                          </p>
+                        ) : null}
                       </div>
                     ))}
+                  </div>
+                ) : null}
+
+                {coTutorRequests.filter((r) => r.status !== "APPROVED").length > 0 ? (
+                  <div className="space-y-2 pt-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6D4C41]">
+                      Solicitações enviadas
+                    </p>
+                    {coTutorRequests
+                      .filter((r) => r.status !== "APPROVED")
+                      .map((r) => (
+                        <div
+                          key={r.id}
+                          className="rounded-xl border border-[#E6D9C8] bg-white px-3.5 py-2.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-[#3E2723]">
+                              {r.fullName} ({r.relationship})
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                r.status === "PENDING"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {r.status === "PENDING"
+                                ? "Aguardando aprovação da creche"
+                                : "Não aprovada"}
+                            </span>
+                          </div>
+                          {r.cpfMasked ? (
+                            <p className="mt-0.5 font-mono text-[11px] text-[#6D4C41]">
+                              CPF: {r.cpfMasked}
+                            </p>
+                          ) : null}
+                          {r.status === "REJECTED" && r.adminNote ? (
+                            <p className="mt-1 text-red-700">
+                              Motivo: {r.adminNote}
+                            </p>
+                          ) : null}
+                        </div>
+                      ))}
                   </div>
                 ) : null}
 
@@ -2834,6 +2915,18 @@ export function TutorPortalClient({
             </form>
           </div>
         </div>
+      ) : null}
+
+      {coTutorRequestModalOpen ? (
+        <TutorCoTutorRequestModal
+          dogs={dogs.map((d) => ({ id: d.id, name: d.name, breed: d.breed }))}
+          onClose={() => setCoTutorRequestModalOpen(false)}
+          onSuccess={(msg) => {
+            setCoTutorRequestModalOpen(false);
+            setFeedback({ type: "success", text: msg });
+            router.refresh();
+          }}
+        />
       ) : null}
     </>
   );

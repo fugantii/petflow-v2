@@ -155,6 +155,18 @@ async function main() {
     });
   }
 
+  // 2B. Configurações padrão de faturamento SaaS PetFlow
+  await prisma.platformBillingSettings.upsert({
+    where: { id: "default" },
+    update: {},
+    create: {
+      id: "default",
+      companyName: "PetFlow",
+      pixCity: "SAO PAULO",
+      defaultDueDay: 10,
+    },
+  });
+
   // 3. Tenant HappyDog Homolog
   const tenant = await prisma.tenant.upsert({
     where: { slug: "happydog-homolog" },
@@ -172,6 +184,18 @@ async function main() {
         "NESCAU",
       ],
       isActive: true,
+      isBillable: false,
+      planName: "PetFlow Enterprise (Homologação)",
+      monthlyFee: 0,
+      billingStatus: "EXEMPT",
+      nescauEnabledForTutors: true,
+      nescauEnabledForStaff: true,
+      nescauPausedForTutorsByTenant: false,
+      nescauBasicFaqEnabled: true,
+      nescauOperationsEnabled: true,
+      nescauFinancialEnabled: true,
+      nescauProactiveEnabled: true,
+      nescauMarketRadarEnabled: true,
     },
     create: {
       id: "seed-tenant-happydog",
@@ -189,6 +213,18 @@ async function main() {
         "NESCAU",
       ],
       isActive: true,
+      isBillable: false,
+      planName: "PetFlow Enterprise (Homologação)",
+      monthlyFee: 0,
+      billingStatus: "EXEMPT",
+      nescauEnabledForTutors: true,
+      nescauEnabledForStaff: true,
+      nescauPausedForTutorsByTenant: false,
+      nescauBasicFaqEnabled: true,
+      nescauOperationsEnabled: true,
+      nescauFinancialEnabled: true,
+      nescauProactiveEnabled: true,
+      nescauMarketRadarEnabled: true,
     },
   });
 

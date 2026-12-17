@@ -3,6 +3,10 @@ import { InteligenciaClient } from "@/components/dashboard/inteligencia-client";
 import { getBranchIntelligenceData } from "@/lib/analytics";
 import { requireScopedAuthContext } from "@/lib/auth-context";
 import {
+  getTenantNescauFlags,
+  resolveNescauAccess,
+} from "@/lib/nescau-features";
+import {
   canManageFinancialAndHR,
   canManageOperationsAdmin,
 } from "@/lib/permissions";
@@ -21,21 +25,28 @@ export default async function InteligenciaPage() {
   }
 
   const includeFinancial = canManageFinancialAndHR(ctx);
-  const data = await getBranchIntelligenceData({
-    tenantId: ctx.tenantId,
-    branchId: ctx.branchId,
-    includeFinancial,
-  });
+  const [data, nescauFlags] = await Promise.all([
+    getBranchIntelligenceData({
+      tenantId: ctx.tenantId,
+      branchId: ctx.branchId,
+      includeFinancial,
+    }),
+    getTenantNescauFlags(ctx.tenantId),
+  ]);
 
   if (!data) {
     redirect("/dashboard");
   }
 
+  const nescauAccess = resolveNescauAccess(nescauFlags, ctx);
+
   return (
     <InteligenciaClient
       initialData={data}
       tenantName={ctx.tenant?.name ?? "PetFlow"}
-      canViewProactiveCenter={includeFinancial}
+      canViewProactiveCenter={nescauAccess.canUseProactive}
+      canUseExecutiveAnalysis={nescauAccess.canUseFinancial}
+      canUseMarketRadar={nescauAccess.canUseMarketRadar}
     />
   );
 }

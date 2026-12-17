@@ -44,6 +44,7 @@ export interface NescauInsightDTO {
 
 interface NescauProactiveCenterProps {
   compact?: boolean;
+  canUseMarketRadar?: boolean;
 }
 
 const CATEGORY_META: Record<
@@ -70,6 +71,7 @@ const FILTER_TABS = [
 
 export function NescauProactiveCenter({
   compact = false,
+  canUseMarketRadar = true,
 }: NescauProactiveCenterProps) {
   const [insights, setInsights] = useState<NescauInsightDTO[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
@@ -319,19 +321,21 @@ export function NescauProactiveCenter({
           </button>
 
           {!compact ? (
-            <button
-              type="button"
-              onClick={handleRunMarketRadar}
-              disabled={runningDaily || runningRadar}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#663B19] disabled:opacity-60"
-            >
-              {runningRadar ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Globe className="h-3.5 w-3.5" />
-              )}
-              Atualizar Radar de Mercado (Google)
-            </button>
+            canUseMarketRadar ? (
+              <button
+                type="button"
+                onClick={handleRunMarketRadar}
+                disabled={runningDaily || runningRadar}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#663B19] disabled:opacity-60"
+              >
+                {runningRadar ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Globe className="h-3.5 w-3.5" />
+                )}
+                Atualizar Radar de Mercado (Google)
+              </button>
+            ) : null
           ) : (
             <Link
               href="/dashboard/inteligencia#nescau-proativa"

@@ -52,6 +52,8 @@ export default async function TutoresPage() {
       phone: c.phone,
       relationship: c.relationship,
       hasOwnUser: Boolean(c.userId),
+      cpfMasked: c.cpfMasked,
+      hasCpf: Boolean(c.cpfEncrypted),
     })),
   }));
 

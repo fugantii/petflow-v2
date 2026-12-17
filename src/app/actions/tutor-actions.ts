@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { UserRole } from "@prisma/client";
 import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
+import { encryptCpf, hashCpf } from "@/lib/cpf-crypto";
+import { isValidCpf, maskCpfLgpd, normalizeCpf } from "@/lib/cpf-format";
 import {
   CADASTRAL_FORBIDDEN_MESSAGE,
   canManageCadastral,
@@ -37,6 +39,8 @@ const addCoTutorSchema = z.object({
   password: z
     .string()
     .min(6, "A senha do co-tutor deve ter pelo menos 6 caracteres."),
+  cpf: z.string().trim().optional(),
+  cpfConsentAccepted: z.boolean().optional(),
 });
 
 export async function saveTutorAction(
@@ -229,6 +233,46 @@ export async function addCoTutorAction(
     };
   }
 
+  const cpfDigits = normalizeCpf(data.cpf);
+  let cpfEncryptedValue: string | null = null;
+  let cpfHashValue: string | null = null;
+  let cpfMaskedValue: string | null = null;
+  let cpfConsentAtValue: Date | null = null;
+  let cpfPurposeValue: string | null = null;
+
+  if (cpfDigits.length > 0) {
+    if (!isValidCpf(cpfDigits)) {
+      return {
+        ok: false,
+        message: "CPF inválido. Verifique os 11 dígitos informados.",
+      };
+    }
+    if (!data.cpfConsentAccepted) {
+      return {
+        ok: false,
+        message:
+          "Confirme o consentimento LGPD para armazenar o CPF do co-tutor.",
+      };
+    }
+
+    cpfHashValue = hashCpf(cpfDigits, tenantId);
+    const dupCpf = await prisma.coTutor.findFirst({
+      where: { tenantId, cpfHash: cpfHashValue },
+      select: { id: true },
+    });
+    if (dupCpf) {
+      return {
+        ok: false,
+        message: "Já existe um co-tutor cadastrado com este CPF nesta creche.",
+      };
+    }
+
+    cpfEncryptedValue = encryptCpf(cpfDigits);
+    cpfMaskedValue = maskCpfLgpd(cpfDigits);
+    cpfConsentAtValue = new Date();
+    cpfPurposeValue = "IDENTIFICACAO_RETIRADA_AUTORIZADA";
+  }
+
   const passwordHash = await bcrypt.hash(data.password, 10);
 
   await prisma.$transaction(async (tx) => {
@@ -261,6 +305,11 @@ export async function addCoTutorAction(
         email: data.email,
         phone: data.phone,
         relationship: data.relationship,
+        cpfEncrypted: cpfEncryptedValue,
+        cpfHash: cpfHashValue,
+        cpfMasked: cpfMaskedValue,
+        cpfConsentAt: cpfConsentAtValue,
+        cpfPurpose: cpfPurposeValue,
       },
     });
   });
@@ -293,9 +342,19 @@ export async function removeCoTutorAction(
     return { ok: false, message: "Co-tutor não encontrado nesta filial." };
   }
 
-  await prisma.coTutor.delete({
-    where: { id: existing.id },
-  });
+  await prisma.$transaction([
+    prisma.coTutor.update({
+      where: { id: existing.id },
+      data: {
+        cpfEncrypted: null,
+        cpfHash: null,
+        cpfMasked: null,
+      },
+    }),
+    prisma.coTutor.delete({
+      where: { id: existing.id },
+    }),
+  ]);
 
   revalidatePath("/dashboard/tutores");
   return { ok: true, message: "Co-tutor removido." };

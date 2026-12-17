@@ -14,6 +14,7 @@ import {
   MapPinCheck,
   MessageSquare,
   Pill,
+  UserPlus,
   Utensils,
   Volume2,
   X,
@@ -90,6 +91,14 @@ interface LatestPendingReplacementRequest {
   createdAt: string;
 }
 
+interface LatestPendingCoTutorRequest {
+  id: string;
+  fullName: string;
+  relationship: string;
+  tutorName: string;
+  createdAt: string;
+}
+
 interface OperationsAlertsPayload {
   branchId: string;
   branchName: string;
@@ -118,6 +127,7 @@ interface OperationsAlertsPayload {
   latestPendingBathRequest?: LatestPendingBathRequest | null;
   latestPendingHotelReservation?: LatestPendingHotelReservation | null;
   latestPendingReplacementRequest?: LatestPendingReplacementRequest | null;
+  latestPendingCoTutorRequest?: LatestPendingCoTutorRequest | null;
 }
 
 const POLL_INTERVAL_MS = 45_000;
@@ -219,6 +229,8 @@ export function MedicationAndMealAlertMonitor({
     useState<LatestPendingHotelReservation | null>(null);
   const [replacementRequestToast, setReplacementRequestToast] =
     useState<LatestPendingReplacementRequest | null>(null);
+  const [coTutorRequestToast, setCoTutorRequestToast] =
+    useState<LatestPendingCoTutorRequest | null>(null);
   const lastSoundKeyRef = useRef<string | null>(null);
   const lastMessageSoundIdRef = useRef<string | null>(null);
 
@@ -505,6 +517,14 @@ export function MedicationAndMealAlertMonitor({
       setReplacementRequestToast(latestReplacement);
     }
 
+    const latestCoTutor = data.latestPendingCoTutorRequest;
+    if (latestCoTutor && !seenSet.has(`cotutor_req:${latestCoTutor.id}`)) {
+      seenSet.add(`cotutor_req:${latestCoTutor.id}`);
+      updated = true;
+      shouldPlayTone = true;
+      setCoTutorRequestToast(latestCoTutor);
+    }
+
     if (updated) {
       persistSessionKeySet(ORDER_REQUESTS_SEEN_KEY, seenSet);
     }
@@ -516,6 +536,7 @@ export function MedicationAndMealAlertMonitor({
     data?.latestPendingBathRequest,
     data?.latestPendingHotelReservation,
     data?.latestPendingReplacementRequest,
+    data?.latestPendingCoTutorRequest,
     pathname,
   ]);
 
@@ -827,6 +848,54 @@ export function MedicationAndMealAlertMonitor({
                 onClick={() => {
                   setReplacementRequestToast(null);
                   router.push("/dashboard/pedidos?tab=reposicoes");
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
+              >
+                Ver em Pedidos
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {coTutorRequestToast ? (
+          <div className="rounded-2xl border border-[#7C4A21]/30 bg-[#FFFFFF] p-4 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#7C4A21] text-white">
+                  <UserPlus className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[#3E2723]">
+                    Nova solicitação de co-tutor
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-[#6D4C41]">
+                    {coTutorRequestToast.fullName} ({coTutorRequestToast.relationship}) — Solicitado por {coTutorRequestToast.tutorName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCoTutorRequestToast(null)}
+                aria-label="Fechar notificação de co-tutor"
+                className="cursor-pointer rounded-lg p-1 text-[#6D4C41] hover:bg-[#FAF6F0]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCoTutorRequestToast(null)}
+                className="cursor-pointer rounded-xl border border-[#DFD2C0] bg-white px-3 py-1.5 text-xs font-semibold text-[#3E2723] hover:bg-[#FAF6F0]"
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCoTutorRequestToast(null);
+                  router.push("/dashboard/pedidos?tab=cotutores");
                 }}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C4A21] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#653B19]"
               >

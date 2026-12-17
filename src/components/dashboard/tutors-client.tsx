@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Edit3,
+  Eye,
+  EyeOff,
   HeartHandshake,
   Plus,
   Search,
@@ -24,6 +26,7 @@ import {
   AdminPasswordModals,
   useAdminPasswordManager,
 } from "@/components/dashboard/admin-password-manager";
+import { isValidCpf, maskCpfInput, normalizeCpf } from "@/lib/cpf-format";
 
 export interface CoTutorItem {
   id: string;
@@ -33,6 +36,8 @@ export interface CoTutorItem {
   phone: string;
   relationship: string;
   hasOwnUser: boolean;
+  cpfMasked: string | null;
+  hasCpf: boolean;
 }
 
 export interface TutorListItem {
@@ -88,6 +93,9 @@ export function TutorsClient({
   const [coPhone, setCoPhone] = useState("");
   const [coRelationship, setCoRelationship] = useState("");
   const [coPassword, setCoPassword] = useState("");
+  const [coCpf, setCoCpf] = useState("");
+  const [coCpfConsent, setCoCpfConsent] = useState(false);
+  const [revealedCpfs, setRevealedCpfs] = useState<Record<string, string>>({});
 
   function openNewTutor() {
     setEditingTutorId(undefined);
@@ -122,6 +130,31 @@ export function TutorsClient({
     setCoPhone("");
     setCoRelationship("");
     setCoPassword("");
+    setCoCpf("");
+    setCoCpfConsent(false);
+  }
+
+  async function handleRevealCoTutorCpf(coTutorId: string) {
+    if (revealedCpfs[coTutorId]) {
+      setRevealedCpfs((prev) => {
+        const next = { ...prev };
+        delete next[coTutorId];
+        return next;
+      });
+      return;
+    }
+    const res = await fetch(`/api/co-tutors/${coTutorId}/cpf`, {
+      cache: "no-store",
+    });
+    const json = (await res.json()) as { cpf?: string; error?: string };
+    if (!res.ok || !json.cpf) {
+      setFeedback({
+        type: "error",
+        text: json.error ?? "Não foi possível revelar o CPF.",
+      });
+      return;
+    }
+    setRevealedCpfs((prev) => ({ ...prev, [coTutorId]: json.cpf! }));
   }
 
   function handleSaveTutor(e: React.FormEvent) {
@@ -154,6 +187,15 @@ export function TutorsClient({
     if (!coTutorModalTutor) return;
     setFeedback(null);
 
+    const digits = normalizeCpf(coCpf);
+    if (digits.length > 0 && !isValidCpf(digits)) {
+      setFeedback({
+        type: "error",
+        text: "CPF inválido. Verifique os 11 dígitos.",
+      });
+      return;
+    }
+
     startTransition(async () => {
       const res = await addCoTutorAction({
         tutorId: coTutorModalTutor.id,
@@ -162,6 +204,8 @@ export function TutorsClient({
         phone: coPhone,
         relationship: coRelationship,
         password: coPassword,
+        cpf: digits.length > 0 ? digits : undefined,
+        cpfConsentAccepted: digits.length > 0 ? coCpfConsent : undefined,
       });
 
       setFeedback({ type: res.ok ? "success" : "error", text: res.message });
@@ -338,6 +382,32 @@ export function TutorsClient({
                             <p className="text-[#6D4C41]">
                               {co.email} • {co.phone}
                             </p>
+                            {co.cpfMasked ? (
+                              <div className="mt-1 flex flex-wrap items-center gap-2">
+                                <span className="rounded bg-[#EFE6DA] px-1.5 py-0.5 font-mono text-[11px] text-[#3E2723]">
+                                  CPF: {revealedCpfs[co.id] ?? co.cpfMasked}
+                                </span>
+                                {co.hasCpf ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRevealCoTutorCpf(co.id)}
+                                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#7C4A21] hover:underline"
+                                  >
+                                    {revealedCpfs[co.id] ? (
+                                      <>
+                                        <EyeOff className="h-3 w-3" />
+                                        Ocultar
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="h-3 w-3" />
+                                        Revelar CPF
+                                      </>
+                                    )}
+                                  </button>
+                                ) : null}
+                              </div>
+                            ) : null}
                             {co.hasOwnUser ? (
                               <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#2E6B24]">
                                 <UserCheck className="h-3 w-3" />
@@ -604,6 +674,35 @@ export function TutorsClient({
                   placeholder="Mínimo 6 caracteres"
                   className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
                 />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
+                  CPF (opcional — protegido por LGPD)
+                </label>
+                <input
+                  value={coCpf}
+                  onChange={(e) => setCoCpf(maskCpfInput(e.target.value))}
+                  placeholder="000.000.000-00"
+                  maxLength={14}
+                  className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+                />
+                <p className="mt-1 text-[11px] text-[#6D4C41]">
+                  A validação confere o formato e os dígitos do CPF (não substitui conferência de documento com foto na portaria).
+                </p>
+                {normalizeCpf(coCpf).length > 0 && (
+                  <label className="mt-2 flex items-start gap-2 rounded-xl border border-[#E6D9C8] bg-[#FAF6F0] p-2.5 text-[11px] text-[#3E2723]">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={coCpfConsent}
+                      onChange={(e) => setCoCpfConsent(e.target.checked)}
+                      className="mt-0.5 accent-[#7C4A21]"
+                    />
+                    <span>
+                      Uso exclusivo para retirada autorizada e registro cadastral, armazenado criptografado e exibido mascarado (LGPD).
+                    </span>
+                  </label>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 border-t border-[#EFE6DA] pt-4">

@@ -27,6 +27,10 @@ import {
 } from "@/lib/constants";
 import { formatDisplayGreetingName } from "@/lib/format";
 import {
+  getTenantNescauFlags,
+  resolveNescauAccess,
+} from "@/lib/nescau-features";
+import {
   canManageCadastral,
   canManageFinancialAndHR,
   canManageOperationsAdmin,
@@ -56,12 +60,20 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
   let pendingOrdersCount = 0;
   let unreadTutorMessagesCount = 0;
   let pendingInsightsCount = 0;
+  const nescauFlags = ctx.tenantId
+    ? await getTenantNescauFlags(ctx.tenantId)
+    : null;
+  const nescauAccess = nescauFlags
+    ? resolveNescauAccess(nescauFlags, ctx)
+    : null;
+
   if (canOpsAdmin && ctx.tenantId && ctx.branchId) {
     const now = new Date();
     const [
       pendingHotel,
       pendingBaths,
       pendingReplacements,
+      pendingCoTutors,
       unreadMessages,
       pendingInsights,
     ] = await Promise.all([
@@ -86,6 +98,13 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
             status: "PENDING",
           },
         }),
+        prisma.coTutorRequest.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+          },
+        }),
         prisma.message.count({
           where: {
             tenantId: ctx.tenantId,
@@ -96,7 +115,7 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
             sender: { role: "TUTOR" },
           },
         }),
-        canFinHR
+        nescauAccess?.canUseProactive
           ? prisma.nescauInsight.count({
               where: {
                 tenantId: ctx.tenantId,
@@ -107,7 +126,8 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
             })
           : Promise.resolve(0),
       ]);
-    pendingOrdersCount = pendingHotel + pendingBaths + pendingReplacements;
+    pendingOrdersCount =
+      pendingHotel + pendingBaths + pendingReplacements + pendingCoTutors;
     unreadTutorMessagesCount = unreadMessages;
     pendingInsightsCount = pendingInsights;
   }
@@ -428,12 +448,15 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
     ) : null;
 
   const nescauWidget =
-    ctx.tenantId && ctx.role !== "TUTOR" ? (
+    ctx.tenantId && ctx.role !== "TUTOR" && nescauAccess?.isStaff ? (
       <NescauWidget
         contextMode="dashboard"
         tenantName={ctx.tenant?.name ?? "PetFlow"}
         isSuperAdmin={ctx.isSuperAdmin}
-        canSeeExecutiveChips={canFinHR}
+        canSeeExecutiveChips={nescauAccess.canUseFinancial}
+        canUseBasicFaq={nescauAccess.canUseBasicFaq}
+        canUseOperations={nescauAccess.canUseOperations}
+        canUseFinancial={nescauAccess.canUseFinancial}
         canSeeDiagnostics={
           ctx.isSuperAdmin ||
           ctx.role === "SUPER_ADMIN" ||

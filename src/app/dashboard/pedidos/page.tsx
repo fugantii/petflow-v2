@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import {
   OrdersClient,
   type BathRequestItem,
+  type CoTutorOrderItem,
   type HotelOccupancyRange,
   type HotelOrderItem,
   type HotelTutorOption,
@@ -45,6 +46,7 @@ export default async function PedidosPage({
     rawHotels,
     rawBaths,
     rawReplacements,
+    rawCoTutorRequests,
     activeDogs,
     presentAttendances,
     rawHotelTutors,
@@ -111,6 +113,29 @@ export default async function PedidosPage({
           },
         },
         orderBy: [{ requestedDate: "asc" }, { createdAt: "asc" }],
+      }),
+      prisma.coTutorRequest.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          branchId: ctx.branchId,
+          status: "PENDING",
+        },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+          relationship: true,
+          dogIdsJson: true,
+          cpfMasked: true,
+          cpfConsentAt: true,
+          tutorNote: true,
+          createdAt: true,
+          requestedByTutor: {
+            select: { id: true, name: true, phone: true },
+          },
+        },
+        orderBy: { createdAt: "asc" },
       }),
       prisma.dog.findMany({
         where: {
@@ -304,23 +329,51 @@ export default async function PedidosPage({
     })
   );
 
+  const dogNameById = new Map(activeDogs.map((d) => [d.id, d.name]));
+  const coTutorRequests: CoTutorOrderItem[] = rawCoTutorRequests.map((r) => {
+    const ids = Array.isArray(r.dogIdsJson)
+      ? r.dogIdsJson.filter((v): v is string => typeof v === "string")
+      : [];
+    return {
+      id: r.id,
+      fullName: r.fullName,
+      email: r.email,
+      phone: r.phone,
+      relationship: r.relationship ?? "Autorizado(a)",
+      dogNames: ids.map((id) => dogNameById.get(id) ?? "Cão"),
+      tutorName: r.requestedByTutor.name,
+      tutorPhone: r.requestedByTutor.phone,
+      cpfMasked: r.cpfMasked,
+      cpfConsentAt: r.cpfConsentAt ? r.cpfConsentAt.toISOString() : null,
+      tutorNote: r.tutorNote,
+      createdAt: r.createdAt.toISOString(),
+    };
+  });
+
   const pendingHotelCount = rawHotels.filter(
     (r) => r.status === "PENDING"
   ).length;
-  const initialTab: "hotel" | "banhos" | "reposicoes" =
-    sp.tab === "reposicoes"
-      ? "reposicoes"
-      : sp.tab === "banhos"
-        ? "banhos"
-        : sp.tab === "hotel"
-          ? "hotel"
-          : pendingHotelCount === 0 &&
-              rawBaths.length === 0 &&
-              replacementRequests.length > 0
-            ? "reposicoes"
-            : pendingHotelCount === 0 && rawBaths.length > 0
-              ? "banhos"
-              : "hotel";
+  const initialTab: "hotel" | "banhos" | "reposicoes" | "cotutores" =
+    sp.tab === "cotutores"
+      ? "cotutores"
+      : sp.tab === "reposicoes"
+        ? "reposicoes"
+        : sp.tab === "banhos"
+          ? "banhos"
+          : sp.tab === "hotel"
+            ? "hotel"
+            : pendingHotelCount === 0 &&
+                rawBaths.length === 0 &&
+                replacementRequests.length === 0 &&
+                coTutorRequests.length > 0
+              ? "cotutores"
+              : pendingHotelCount === 0 &&
+                  rawBaths.length === 0 &&
+                  replacementRequests.length > 0
+                ? "reposicoes"
+                : pendingHotelCount === 0 && rawBaths.length > 0
+                  ? "banhos"
+                  : "hotel";
 
   const presentDogIds = new Set(presentAttendances.map((a) => a.dogId));
   const bathDogOptions: NewBathDogOption[] = activeDogs
@@ -342,6 +395,7 @@ export default async function PedidosPage({
       hotelReservations={hotelReservations}
       bathRequests={bathRequests}
       replacementRequests={replacementRequests}
+      coTutorRequests={coTutorRequests}
       hotelTutorOptions={hotelTutorOptions}
       activeHotelRanges={activeHotelRanges}
       bathDogOptions={bathDogOptions}

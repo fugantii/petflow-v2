@@ -3,6 +3,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
 import {
+  getTenantNescauFlags,
+  resolveNescauAccess,
+} from "@/lib/nescau-features";
+import {
   runDailyBranchAnalysis,
   runWeeklyMarketRadar,
 } from "@/lib/nescau-proactive";
@@ -38,6 +42,15 @@ export async function POST(request: Request) {
       );
     }
 
+    const nescauFlags = await getTenantNescauFlags(ctx.tenantId);
+    const nescauAccess = resolveNescauAccess(nescauFlags, ctx);
+    if (!nescauAccess.canUseProactive) {
+      return NextResponse.json(
+        { error: "A Central Proativa da nescAU não está habilitada no plano desta unidade." },
+        { status: 403 }
+      );
+    }
+
     let bodyRaw: unknown = {};
     try {
       bodyRaw = await request.json();
@@ -54,6 +67,13 @@ export async function POST(request: Request) {
     }
 
     const { action } = parsed.data;
+    if (action === "run_market_radar" && !nescauAccess.canUseMarketRadar) {
+      return NextResponse.json(
+        { error: "O Radar de Mercado (Google) não está habilitado no plano desta unidade." },
+        { status: 403 }
+      );
+    }
+
     const now = new Date();
 
     const daily =
@@ -62,7 +82,8 @@ export async function POST(request: Request) {
         : null;
 
     const marketRadar =
-      action === "run_market_radar" || action === "run_all"
+      nescauAccess.canUseMarketRadar &&
+      (action === "run_market_radar" || action === "run_all")
         ? await runWeeklyMarketRadar(ctx.tenantId, ctx.branchId, {
             force: action === "run_market_radar",
             now,

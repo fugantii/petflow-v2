@@ -676,8 +676,22 @@ Entregue EXATAMENTE 3 oportunidades práticas e atuais em tópicos (bullet point
 
 export async function runProactiveForAllActiveBranches(now = new Date()) {
   const branches = await prisma.branch.findMany({
-    where: { tenant: { isActive: true } },
-    select: { id: true, tenantId: true, name: true },
+    where: {
+      tenant: {
+        isActive: true,
+        nescauProactiveEnabled: true,
+      },
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      name: true,
+      tenant: {
+        select: {
+          nescauMarketRadarEnabled: true,
+        },
+      },
+    },
   });
 
   const spWeekday = new Date(
@@ -696,7 +710,7 @@ export async function runProactiveForAllActiveBranches(now = new Date()) {
     );
     totalCreated += daily.createdCount;
 
-    if (isMonday) {
+    if (isMonday && branch.tenant.nescauMarketRadarEnabled) {
       const radar = await runWeeklyMarketRadar(branch.tenantId, branch.id, {
         force: false,
         now,

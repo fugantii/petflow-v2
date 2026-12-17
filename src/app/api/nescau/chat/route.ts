@@ -12,7 +12,10 @@ import {
   getSaoPauloTodayDateString,
   getWeekdayFromDateString,
 } from "@/lib/date";
-import { canManageFinancialAndHR } from "@/lib/permissions";
+import {
+  getTenantNescauFlags,
+  resolveNescauAccess,
+} from "@/lib/nescau-features";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -347,37 +350,47 @@ function formatHoursReply(data: BranchCommercialData): string {
   return `Horários da ${data.branchName}:\n\n• Café da manhã: ${data.breakfastTime}\n• Almoço: ${data.lunchTime}\n• Jantar: ${data.dinnerTime}\n• Fechamento: ${data.closingTime}\n• Retirada / Atraso: ${lateRule}`;
 }
 
-function buildExecutivePromptBlock(summary: NescauExecutiveSummary): string {
-  const f = summary.financial;
-  const holidaysText =
-    summary.upcomingHolidays.length > 0
-      ? summary.upcomingHolidays
-          .map(
-            (h) =>
-              `  - ${h.name} (${h.brDate}): ${h.hotelReserved}/${h.hotelCapacity} vagas de hotel (${h.occupancyPercent}%)`
-          )
-          .join("\n")
-      : "  - Nenhum feriado próximo mapeado.";
+function buildExecutivePromptBlock(
+  summary: NescauExecutiveSummary,
+  options: { includeOperations: boolean; includeFinancial: boolean }
+): string {
+  const parts: string[] = [
+    `INDICADORES GERENCIAIS AGREGADOS E ANONIMIZADOS DA FILIAL ATIVA (${summary.branchName} — ${summary.currentMonth}):`,
+  ];
 
-  const todayBdays =
-    summary.birthdays.todayFirstNames.length > 0
-      ? summary.birthdays.todayFirstNames.join(", ")
-      : "nenhum hoje";
-  const upcomingBdays =
-    summary.birthdays.upcomingFirstNames.length > 0
-      ? summary.birthdays.upcomingFirstNames.join(", ")
-      : "nenhum nos próximos 7 dias";
-
-  return `INDICADORES GERENCIAIS AGREGADOS E ANONIMIZADOS DA FILIAL ATIVA (${summary.branchName} — ${summary.currentMonth}):
-- FINANCEIRO DO MÊS:
+  if (options.includeFinancial) {
+    const f = summary.financial;
+    parts.push(`- FINANCEIRO DO MÊS:
   - Receita prevista: ${formatBRL(f.expectedRevenue)}
   - Receita recebida (paga): ${formatBRL(f.receivedRevenue)}
   - Em aberto / Inadimplência: ${formatBRL(f.openAmount)} (${f.delinquencyRate}%)
   - Despesas + Folha paga: ${formatBRL(f.totalOutflows)}
   - Saldo / Lucro líquido: ${formatBRL(f.netProfit)}
   - Ticket médio por cão ativo: ${formatBRL(f.averageTicket)}
-  - Composição: ${f.compositionText}
-- FLUXO & HORÁRIOS DE PICO (Últimos 90 dias):
+  - Composição: ${f.compositionText}`);
+  }
+
+  if (options.includeOperations) {
+    const holidaysText =
+      summary.upcomingHolidays.length > 0
+        ? summary.upcomingHolidays
+            .map(
+              (h) =>
+                `  - ${h.name} (${h.brDate}): ${h.hotelReserved}/${h.hotelCapacity} vagas de hotel (${h.occupancyPercent}%)`
+            )
+            .join("\n")
+        : "  - Nenhum feriado próximo mapeado.";
+
+    const todayBdays =
+      summary.birthdays.todayFirstNames.length > 0
+        ? summary.birthdays.todayFirstNames.join(", ")
+        : "nenhum hoje";
+    const upcomingBdays =
+      summary.birthdays.upcomingFirstNames.length > 0
+        ? summary.birthdays.upcomingFirstNames.join(", ")
+        : "nenhum nos próximos 7 dias";
+
+    parts.push(`- FLUXO & HORÁRIOS DE PICO (Últimos 90 dias):
   - Dia mais cheio: ${summary.flow.busiestWeekday}
   - Dia mais ocioso: ${summary.flow.quietestWeekday}
   - Horário de pico de entrada (check-in): ${summary.flow.peakCheckInHour}
@@ -387,7 +400,10 @@ ${holidaysText}
 - ANIVERSARIANTES DO MÊS (LGPD - apenas primeiro nome dos cães):
   - Total no mês: ${summary.birthdays.totalInMonth}
   - Hoje: ${todayBdays}
-  - Próximos 7 dias: ${upcomingBdays}`;
+  - Próximos 7 dias: ${upcomingBdays}`);
+  }
+
+  return parts.join("\n");
 }
 
 function buildFallbackReply(params: {
@@ -396,9 +412,20 @@ function buildFallbackReply(params: {
   knowledgeItems: { category: string; title: string; content: string }[];
   calendar: ReturnType<typeof buildUpcomingCalendar>;
   executiveSummary: NescauExecutiveSummary | null;
+  canUseBasicFaq?: boolean;
+  canUseOperations?: boolean;
+  canUseFinancial?: boolean;
 }): string {
-  const { question, commercial, knowledgeItems, calendar, executiveSummary } =
-    params;
+  const {
+    question,
+    commercial,
+    knowledgeItems,
+    calendar,
+    executiveSummary,
+    canUseBasicFaq = true,
+    canUseOperations = false,
+    canUseFinancial = false,
+  } = params;
   const qNormalized = normalizeText(question);
   const dateHints = detectRelativeDatesInText(question, calendar);
   const datePrefix =
@@ -409,14 +436,15 @@ function buildFallbackReply(params: {
       qNormalized
     );
   if (asksFinancialAdmin) {
-    if (!executiveSummary) {
-      return `Essas informações financeiras e gerenciais são restritas à administração da ${commercial.branchName}. Posso ajudar com os valores dos planos, horários ou rotina da creche! 🐾`;
+    if (!canUseFinancial || !executiveSummary) {
+      return `Essas informações financeiras e gerenciais estão restritas à administração ou não estão habilitadas no plano atual da ${commercial.branchName}.`;
     }
     const f = executiveSummary.financial;
     return `Resumo financeiro de ${executiveSummary.currentMonth} na ${executiveSummary.branchName}:\n\n• Receita recebida: ${formatBRL(f.receivedRevenue)} (prevista: ${formatBRL(f.expectedRevenue)})\n• Em aberto / inadimplência: ${formatBRL(f.openAmount)} (${f.delinquencyRate}%)\n• Despesas + folha: ${formatBRL(f.totalOutflows)}\n• Saldo líquido: ${formatBRL(f.netProfit)}\n• Ticket médio por cão ativo: ${formatBRL(f.averageTicket)}\n• Composição: ${f.compositionText}`;
   }
 
   if (
+    canUseOperations &&
     executiveSummary &&
     /\b(pico|picos|movimento|movimentado|ocioso|fluxo|entrada e saida|check in|check out)\b/.test(
       qNormalized
@@ -425,7 +453,7 @@ function buildFallbackReply(params: {
     return `Indicadores de fluxo e horários de pico na ${executiveSummary.branchName}:\n\n• Dia mais movimentado: ${executiveSummary.flow.busiestWeekday}\n• Dia mais ocioso (oportunidade): ${executiveSummary.flow.quietestWeekday}\n• Pico de entrada (check-in): ${executiveSummary.flow.peakCheckInHour}\n• Pico de saída (check-out): ${executiveSummary.flow.peakCheckOutHour}`;
   }
 
-  if (executiveSummary && /\b(feriado|feriados)\b/.test(qNormalized)) {
+  if (canUseOperations && executiveSummary && /\b(feriado|feriados)\b/.test(qNormalized)) {
     const lines =
       executiveSummary.upcomingHolidays.length > 0
         ? executiveSummary.upcomingHolidays
@@ -439,6 +467,7 @@ function buildFallbackReply(params: {
   }
 
   if (
+    canUseOperations &&
     executiveSummary &&
     /\b(aniversariante|aniversariantes|aniversario)\b/.test(qNormalized)
   ) {
@@ -450,6 +479,18 @@ function buildFallbackReply(params: {
         ? b.upcomingFirstNames.join(", ")
         : "nenhum nos próximos 7 dias";
     return `Aniversariantes do mês na ${executiveSummary.branchName}:\n\n• Total no mês: ${b.totalInMonth} cão(ães)\n• Hoje: ${todayText}\n• Próximos 7 dias: ${nextText}`;
+  }
+
+  if (!canUseBasicFaq) {
+    const activeModulesLabel = [
+      canUseOperations ? "Análise Operacional (fluxo, picos, feriados, aniversariantes)" : null,
+      canUseFinancial ? "Análise Financeira Executiva" : null,
+    ]
+      .filter(Boolean)
+      .join(" e ");
+    return activeModulesLabel
+      ? `O módulo de dúvidas gerais/FAQ não está habilitado para este perfil. Posso ajudar com: ${activeModulesLabel}.`
+      : "Nenhum módulo de conversa da nescAU está habilitado para este perfil no momento.";
   }
 
   const hasPriceIntent =
@@ -919,8 +960,27 @@ export async function POST(request: Request) {
 
     const isTutorContext =
       ctx.role === "TUTOR" || (contextMode === "tutor" && ctx.isAlsoTutor);
-    const canExecutiveCopilot =
-      !isTutorContext && canManageFinancialAndHR(ctx);
+
+    const nescauFlags = await getTenantNescauFlags(ctx.tenantId);
+    const nescauAccess = resolveNescauAccess(nescauFlags, ctx);
+
+    if (isTutorContext && !nescauAccess.isTutor) {
+      return NextResponse.json(
+        { error: "A assistente nescAU não está disponível no Portal do Tutor no momento." },
+        { status: 403 }
+      );
+    }
+    if (!isTutorContext && !nescauAccess.isStaff) {
+      return NextResponse.json(
+        { error: "A assistente nescAU está desativada para esta unidade." },
+        { status: 403 }
+      );
+    }
+
+    const canUseOperations = !isTutorContext && nescauAccess.canUseOperations;
+    const canUseFinancial = !isTutorContext && nescauAccess.canUseFinancial;
+    const canExecutiveCopilot = canUseOperations || canUseFinancial;
+    const canUseBasicFaq = nescauAccess.canUseBasicFaq;
 
     let effectiveBranchId = ctx.branchId;
 
@@ -1025,18 +1085,37 @@ export async function POST(request: Request) {
     if (!apiKey) {
       const fallbackReason = "MISSING_API_KEY";
       console.error("[nescAU] fallback:", fallbackReason);
-      const reply = buildFallbackReply({
-        question: message,
-        commercial,
-        knowledgeItems,
-        calendar,
-        executiveSummary,
-      });
+      const reply = !canUseBasicFaq
+        ? buildFallbackReply({
+            question: message,
+            commercial,
+            knowledgeItems: [],
+            calendar,
+            executiveSummary,
+            canUseBasicFaq: false,
+            canUseOperations,
+            canUseFinancial,
+          })
+        : buildFallbackReply({
+            question: message,
+            commercial,
+            knowledgeItems,
+            calendar,
+            executiveSummary,
+            canUseBasicFaq,
+            canUseOperations,
+            canUseFinancial,
+          });
       return NextResponse.json(
         {
           reply,
           source: "fallback",
           engine: "fallback" as const,
+          capabilities: {
+            canUseBasicFaq,
+            canUseOperations,
+            canUseFinancial,
+          },
           ...(canSeeDiagnostics ? { fallbackReason } : {}),
         },
         { status: 200 }
@@ -1048,7 +1127,7 @@ export async function POST(request: Request) {
       .join("\n");
 
     const knowledgeText =
-      knowledgeItems.length > 0
+      canUseBasicFaq && knowledgeItems.length > 0
         ? knowledgeItems
             .map(
               (k, idx) =>
@@ -1057,10 +1136,15 @@ export async function POST(request: Request) {
             .join("\n")
         : "Nenhum item específico cadastrado ainda.";
 
-    const officialPricingBlock = buildOfficialPricingBlock(commercial);
+    const officialPricingBlock = canUseBasicFaq
+      ? buildOfficialPricingBlock(commercial)
+      : "MÓDULO FAQ/PREÇOS DESATIVADO: O nível de dúvidas gerais, FAQ e preços não está ativo neste perfil. Caso o usuário faça perguntas de FAQ, preços ou curiosidades, recuse educadamente informando que apenas os módulos operacionais/financeiros liberados estão ativos.";
     const executiveBlock = executiveSummary
-      ? `\n\n${buildExecutivePromptBlock(executiveSummary)}`
-      : `\n\nRESTRIÇÃO DE PERFIL: Este usuário NÃO possui permissão financeira/gerencial. Se perguntar sobre faturamento, lucro, despesas, inadimplência ou indicadores financeiros da creche, responda educadamente que essas informações são restritas à administração.`;
+      ? `\n\n${buildExecutivePromptBlock(executiveSummary, {
+          includeOperations: canUseOperations,
+          includeFinancial: canUseFinancial,
+        })}`
+      : `\n\nRESTRIÇÃO DE PERFIL: Este usuário NÃO possui permissão financeira/gerencial ou o módulo não está ativo no plano. Se perguntar sobre faturamento, lucro, despesas, inadimplência ou indicadores financeiros/operacionais da creche, responda educadamente que essas informações são restritas ou não estão habilitadas.`;
 
     const systemInstruction = `Você é a nescAU, a mascote e assistente virtual oficial da PetFlow na unidade "${commercial.tenantName}" (filial "${commercial.branchName}").
 Idioma: Português do Brasil (pt-BR).
@@ -1198,15 +1282,23 @@ ${knowledgeText}${executiveBlock}`;
       const reply = buildFallbackReply({
         question: message,
         commercial,
-        knowledgeItems,
+        knowledgeItems: canUseBasicFaq ? knowledgeItems : [],
         calendar,
         executiveSummary,
+        canUseBasicFaq,
+        canUseOperations,
+        canUseFinancial,
       });
       return NextResponse.json(
         {
           reply,
           source: "fallback",
           engine: "fallback" as const,
+          capabilities: {
+            canUseBasicFaq,
+            canUseOperations,
+            canUseFinancial,
+          },
           ...(canSeeDiagnostics ? { fallbackReason } : {}),
         },
         { status: 200 }
@@ -1218,6 +1310,11 @@ ${knowledgeText}${executiveBlock}`;
         reply: geminiResult.text,
         source: usedModel,
         engine: "gemini" as const,
+        capabilities: {
+          canUseBasicFaq,
+          canUseOperations,
+          canUseFinancial,
+        },
         ...(canSeeDiagnostics ? { modelUsed: usedModel } : {}),
       },
       { status: 200 }

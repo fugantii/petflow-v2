@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  BadgeDollarSign,
   Building2,
   Check,
   Copy,
@@ -226,6 +227,14 @@ export function SuperAdminConsole({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/super-admin/financeiro"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#7C4A21] px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-[#653B19]"
+            >
+              <BadgeDollarSign className="h-4 w-4" />
+              Financeiro &amp; Planos PetFlow
+            </Link>
+
             <Link
               href="/super-admin/pitch"
               className="inline-flex items-center gap-2 rounded-xl border border-[#7C4A21] bg-white px-3.5 py-2 text-sm font-semibold text-[#7C4A21] transition hover:bg-[#FAF6F0]"
