@@ -47,7 +47,10 @@ export async function GET(
     );
   }
 
-  return NextResponse.json(result.data, { status: 200 });
+  return NextResponse.json(result.data, {
+    status: 200,
+    headers: { "Cache-Control": "private, no-store" },
+  });
   } catch (err) {
     console.error("Erro ao consultar ficha de hospedagem do tutor:", err);
     return NextResponse.json(

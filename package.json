@@ -7,7 +7,8 @@
     "build": "prisma generate && next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:isolation": "node scripts/test-cross-tenant.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

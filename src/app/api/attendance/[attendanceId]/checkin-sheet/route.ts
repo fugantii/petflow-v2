@@ -114,7 +114,7 @@ export async function GET(
       hotelBillingPreview,
       canWaiveLateFee,
     },
-    { status: 200 }
+    { status: 200, headers: { "Cache-Control": "private, no-store" } }
   );
   } catch (err) {
     console.error("Erro ao carregar ficha de check-in:", err);

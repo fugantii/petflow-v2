@@ -49,15 +49,18 @@ export async function GET(
     );
   }
 
-  return NextResponse.json({
-    id: entry.id,
-    tutorName: entry.tutor.name,
-    description: entry.description,
-    amount: Number(entry.amount),
-    paymentProofUrl: entry.paymentProofUrl,
-    paymentProofUploadedAt: entry.paymentProofUploadedAt
-      ? entry.paymentProofUploadedAt.toISOString()
-      : null,
-    paymentProofStatus: entry.paymentProofStatus ?? "NONE",
-  });
+  return NextResponse.json(
+    {
+      id: entry.id,
+      tutorName: entry.tutor.name,
+      description: entry.description,
+      amount: Number(entry.amount),
+      paymentProofUrl: entry.paymentProofUrl,
+      paymentProofUploadedAt: entry.paymentProofUploadedAt
+        ? entry.paymentProofUploadedAt.toISOString()
+        : null,
+      paymentProofStatus: entry.paymentProofStatus ?? "NONE",
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }

@@ -9,6 +9,8 @@ import {
 } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+
 const requestSchema = z.object({
   dogId: z.string().min(1, "Selecione um cão."),
   creditId: z.string().min(1).optional(),

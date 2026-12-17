@@ -37,10 +37,13 @@ export async function GET(
     );
   }
 
-  return NextResponse.json({
-    id: invoice.id,
-    paymentProofUrl: invoice.paymentProofUrl,
-    paymentProofUploadedAt: invoice.paymentProofUploadedAt?.toISOString() ?? null,
-    paymentProofStatus: invoice.paymentProofStatus,
-  });
+  return NextResponse.json(
+    {
+      id: invoice.id,
+      paymentProofUrl: invoice.paymentProofUrl,
+      paymentProofUploadedAt: invoice.paymentProofUploadedAt?.toISOString() ?? null,
+      paymentProofStatus: invoice.paymentProofStatus,
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }

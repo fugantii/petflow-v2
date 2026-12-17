@@ -9,6 +9,8 @@ import {
   validateDataUrlUpload,
 } from "@/lib/upload-security";
 
+export const dynamic = "force-dynamic";
+
 const uploadProofSchema = z.object({
   proofDataUrl: z
     .string()

@@ -61,10 +61,13 @@ export async function GET(
       branchId: ctx.branchId,
       at: new Date().toISOString(),
     });
-    return NextResponse.json({
-      cpf: formatCpf(digits),
-      cpfMasked: coTutor.cpfMasked,
-    });
+    return NextResponse.json(
+      {
+        cpf: formatCpf(digits),
+        cpfMasked: coTutor.cpfMasked,
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (err) {
     console.error("Erro ao descriptografar CPF de co-tutor:", err);
     return NextResponse.json(

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+
 const createSuperAdminSchema = z.object({
   name: z.string().trim().min(2, "Informe o nome (mínimo 2 caracteres).").max(120),
   email: z.string().trim().email("Informe um e-mail válido.").max(180),
