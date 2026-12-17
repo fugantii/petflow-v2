@@ -55,9 +55,16 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
 
   let pendingOrdersCount = 0;
   let unreadTutorMessagesCount = 0;
+  let pendingInsightsCount = 0;
   if (canOpsAdmin && ctx.tenantId && ctx.branchId) {
-    const [pendingHotel, pendingBaths, pendingReplacements, unreadMessages] =
-      await Promise.all([
+    const now = new Date();
+    const [
+      pendingHotel,
+      pendingBaths,
+      pendingReplacements,
+      unreadMessages,
+      pendingInsights,
+    ] = await Promise.all([
         prisma.hotelReservation.count({
           where: {
             tenantId: ctx.tenantId,
@@ -89,9 +96,20 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
             sender: { role: "TUTOR" },
           },
         }),
+        canFinHR
+          ? prisma.nescauInsight.count({
+              where: {
+                tenantId: ctx.tenantId,
+                branchId: ctx.branchId,
+                status: "PENDING",
+                OR: [{ expiresAt: null }, { expiresAt: { gte: now } }],
+              },
+            })
+          : Promise.resolve(0),
       ]);
     pendingOrdersCount = pendingHotel + pendingBaths + pendingReplacements;
     unreadTutorMessagesCount = unreadMessages;
+    pendingInsightsCount = pendingInsights;
   }
 
   const navItems: DashboardNavItem[] = [
@@ -104,6 +122,7 @@ export async function DashboardShell({ ctx, children }: DashboardShellProps) {
             href: "/dashboard/inteligencia",
             label: "Inteligência",
             iconKey: "intelligence" as const,
+            badgeCount: canFinHR ? pendingInsightsCount : undefined,
           },
         ]
       : []),

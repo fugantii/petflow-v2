@@ -20,10 +20,12 @@ import type {
   HolidayRadarItem,
   MonthlyBirthdayDog,
 } from "@/lib/analytics";
+import { NescauProactiveCenter } from "@/components/dashboard/nescau-proactive-center";
 
 interface InteligenciaClientProps {
   initialData: BranchIntelligencePayload;
   tenantName: string;
+  canViewProactiveCenter?: boolean;
 }
 
 const MONTH_OPTIONS = [
@@ -64,6 +66,7 @@ function formatBRL(value: number): string {
 export function InteligenciaClient({
   initialData,
   tenantName,
+  canViewProactiveCenter = false,
 }: InteligenciaClientProps) {
   const [data] = useState<BranchIntelligencePayload>(initialData);
 
@@ -276,6 +279,9 @@ export function InteligenciaClient({
           </div>
         </div>
       </div>
+
+      {/* Central Proativa da nescAU */}
+      {canViewProactiveCenter ? <NescauProactiveCenter /> : null}
 
       {/* SEÇÃO 1 — RESUMO FINANCEIRO & EVOLUÇÃO (Exclusivo Admin / Gerente) */}
       {financial ? (

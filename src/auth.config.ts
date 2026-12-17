@@ -17,6 +17,7 @@ const PUBLIC_PREFIX_ROUTES = [
   "/redefinir-senha/",
   "/apresentacao/",
   "/api/auth/",
+  "/api/cron/",
   "/api/manifest/",
   "/audio/",
   "/images/",

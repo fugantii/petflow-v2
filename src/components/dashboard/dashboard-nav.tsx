@@ -99,11 +99,16 @@ export function DashboardNav({
     items.find((i) => i.iconKey === "messages")?.badgeCount ?? 0;
   const initialPendingOrders =
     items.find((i) => i.iconKey === "orders")?.badgeCount ?? 0;
+  const initialPendingInsights =
+    items.find((i) => i.iconKey === "intelligence")?.badgeCount ?? 0;
   const [liveUnreadMessages, setLiveUnreadMessages] = useState<number>(
     initialUnreadMessages
   );
   const [livePendingOrders, setLivePendingOrders] =
     useState<number>(initialPendingOrders);
+  const [livePendingInsights, setLivePendingInsights] = useState<number>(
+    initialPendingInsights
+  );
 
   useEffect(() => {
     setLiveUnreadMessages(initialUnreadMessages);
@@ -112,6 +117,10 @@ export function DashboardNav({
   useEffect(() => {
     setLivePendingOrders(initialPendingOrders);
   }, [initialPendingOrders]);
+
+  useEffect(() => {
+    setLivePendingInsights(initialPendingInsights);
+  }, [initialPendingInsights]);
 
   useEffect(() => {
     const handleUnreadUpdate = (event: Event) => {
@@ -126,10 +135,20 @@ export function DashboardNav({
         setLivePendingOrders(Math.max(0, custom.detail.count));
       }
     };
+    const handlePendingInsightsUpdate = (event: Event) => {
+      const custom = event as CustomEvent<{ count?: number }>;
+      if (typeof custom.detail?.count === "number") {
+        setLivePendingInsights(Math.max(0, custom.detail.count));
+      }
+    };
     window.addEventListener("petflow:unread-messages", handleUnreadUpdate);
     window.addEventListener(
       "petflow:pending-orders",
       handlePendingOrdersUpdate
+    );
+    window.addEventListener(
+      "petflow:pending-insights",
+      handlePendingInsightsUpdate
     );
     return () => {
       window.removeEventListener(
@@ -139,6 +158,10 @@ export function DashboardNav({
       window.removeEventListener(
         "petflow:pending-orders",
         handlePendingOrdersUpdate
+      );
+      window.removeEventListener(
+        "petflow:pending-insights",
+        handlePendingInsightsUpdate
       );
     };
   }, []);
@@ -157,7 +180,10 @@ export function DashboardNav({
               ? liveUnreadMessages
               : item.iconKey === "orders" && item.badgeCount !== undefined
                 ? livePendingOrders
-                : item.badgeCount;
+                : item.iconKey === "intelligence" &&
+                    item.badgeCount !== undefined
+                  ? livePendingInsights
+                  : item.badgeCount;
 
           return (
             <Link
@@ -202,7 +228,10 @@ export function DashboardNav({
             ? liveUnreadMessages
             : item.iconKey === "orders" && item.badgeCount !== undefined
               ? livePendingOrders
-              : item.badgeCount;
+              : item.iconKey === "intelligence" &&
+                  item.badgeCount !== undefined
+                ? livePendingInsights
+                : item.badgeCount;
 
         return (
           <Link

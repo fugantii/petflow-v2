@@ -114,6 +114,7 @@ interface OperationsAlertsPayload {
   pendingBathCount?: number;
   pendingReplacementCount?: number;
   pendingOrdersCount?: number;
+  pendingInsightsCount?: number;
   latestPendingBathRequest?: LatestPendingBathRequest | null;
   latestPendingHotelReservation?: LatestPendingHotelReservation | null;
   latestPendingReplacementRequest?: LatestPendingReplacementRequest | null;
@@ -267,6 +268,13 @@ export function MedicationAndMealAlertMonitor({
         window.dispatchEvent(
           new CustomEvent("petflow:pending-orders", {
             detail: { count: body.pendingOrdersCount },
+          })
+        );
+      }
+      if (typeof body.pendingInsightsCount === "number") {
+        window.dispatchEvent(
+          new CustomEvent("petflow:pending-insights", {
+            detail: { count: body.pendingInsightsCount },
           })
         );
       }

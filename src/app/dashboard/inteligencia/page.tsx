@@ -35,6 +35,7 @@ export default async function InteligenciaPage() {
     <InteligenciaClient
       initialData={data}
       tenantName={ctx.tenant?.name ?? "PetFlow"}
+      canViewProactiveCenter={includeFinancial}
     />
   );
 }

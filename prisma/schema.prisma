@@ -149,6 +149,7 @@ model Tenant {
   storeProducts      StoreProduct[]
   messages           Message[]
   nescauKnowledge    NescauKnowledge[]
+  nescauInsights     NescauInsight[]
   replacementCredits ReplacementCredit[]
   replacementRequests ReplacementRequest[]
 }
@@ -204,6 +205,7 @@ model Branch {
   storeProducts      StoreProduct[]
   messages           Message[]
   nescauKnowledge    NescauKnowledge[]
+  nescauInsights     NescauInsight[]
   replacementCredits ReplacementCredit[]
   replacementRequests ReplacementRequest[]
 
@@ -242,6 +244,7 @@ model User {
   grantedReplacementCredits  ReplacementCredit[]  @relation("GrantedReplacementCredits")
   requestedReplacements      ReplacementRequest[] @relation("RequestedReplacements")
   reviewedReplacements       ReplacementRequest[] @relation("ReviewedReplacements")
+  actedNescauInsights        NescauInsight[]      @relation("ActedNescauInsights")
 
   @@index([tenantId])
 }
@@ -289,6 +292,7 @@ model Tutor {
   contracts         Contract[]
   ledgerEntries     LedgerEntry[]
   messages          Message[]
+  nescauInsights    NescauInsight[]
   replacementCredits  ReplacementCredit[]
   replacementRequests ReplacementRequest[]
 
@@ -340,6 +344,7 @@ model Dog {
   hotelReservations  HotelReservation[]
   bathAppointments   BathAppointment[]
   ledgerEntries      LedgerEntry[]
+  nescauInsights     NescauInsight[]
   replacementCredits ReplacementCredit[]
   replacementRequests ReplacementRequest[]
 
@@ -720,6 +725,37 @@ model NescauKnowledge {
   branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
+}
+
+model NescauInsight {
+  id               String    @id @default(cuid())
+  tenantId         String
+  branchId         String
+  dedupeKey        String
+  category         String
+  severity         String    @default("OPPORTUNITY")
+  title            String
+  summary          String    @db.Text
+  suggestedMessage String?   @db.Text
+  actionType       String    @default("NONE")
+  dogId            String?
+  tutorId          String?
+  sourcesJson      Json?
+  status           String    @default("PENDING")
+  actedByUserId    String?
+  actedAt          DateTime?
+  expiresAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch      Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  dog         Dog?    @relation(fields: [dogId], references: [id], onDelete: SetNull)
+  tutor       Tutor?  @relation(fields: [tutorId], references: [id], onDelete: SetNull)
+  actedByUser User?   @relation("ActedNescauInsights", fields: [actedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, branchId, dedupeKey])
+  @@index([tenantId, branchId, status, category])
 }
 
 model ReplacementCredit {

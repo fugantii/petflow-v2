@@ -12,7 +12,10 @@ import {
   getEffectiveMealStatusForToday,
   getPresentAttendancesForToday,
 } from "@/lib/diary-helpers";
-import { canManageOperationsAdmin } from "@/lib/permissions";
+import {
+  canManageFinancialAndHR,
+  canManageOperationsAdmin,
+} from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +45,7 @@ export async function GET() {
   const isMonitorOrStaff =
     ctx.jobRoles.includes("MONITOR") || ctx.role === "STAFF";
   const canManageOpsAdmin = canManageOperationsAdmin(ctx);
+  const canManageFinHR = canManageFinancialAndHR(ctx);
 
   const unreadTutorWhere = {
     tenantId: ctx.tenantId,
@@ -65,6 +69,7 @@ export async function GET() {
     latestPendingBathRow,
     latestPendingHotelRow,
     latestPendingReplacementRow,
+    pendingInsightsCount,
   ] = await Promise.all([
     prisma.branch.findFirst({
       where: { id: ctx.branchId, tenantId: ctx.tenantId },
@@ -215,6 +220,16 @@ export async function GET() {
           orderBy: { createdAt: "desc" },
         })
       : Promise.resolve(null),
+    canManageFinHR
+      ? prisma.nescauInsight.count({
+          where: {
+            tenantId: ctx.tenantId,
+            branchId: ctx.branchId,
+            status: "PENDING",
+            OR: [{ expiresAt: null }, { expiresAt: { gte: now } }],
+          },
+        })
+      : Promise.resolve(0),
   ]);
 
   if (!branch) {
@@ -397,6 +412,7 @@ export async function GET() {
     pendingBathCount,
     pendingReplacementCount,
     pendingOrdersCount,
+    pendingInsightsCount,
     latestPendingBathRequest,
     latestPendingHotelReservation,
     latestPendingReplacementRequest,

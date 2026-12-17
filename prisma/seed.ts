@@ -140,6 +140,7 @@ async function main() {
       await tx.staffPayrollRecord.deleteMany({ where: { tenantId: tid } });
       await tx.storeProduct.deleteMany({ where: { tenantId: tid } });
       await tx.message.deleteMany({ where: { tenantId: tid } });
+      await tx.nescauInsight.deleteMany({ where: { tenantId: tid } });
       await tx.nescauKnowledge.deleteMany({ where: { tenantId: tid } });
       await tx.vaccineRecord.deleteMany({ where: { tenantId: tid } });
       await tx.dogTutorLink.deleteMany({ where: { tenantId: tid } });

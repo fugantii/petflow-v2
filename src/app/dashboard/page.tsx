@@ -12,9 +12,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { BirthdayGreetingButton } from "@/components/dashboard/birthday-greeting-button";
+import { NescauProactiveCenter } from "@/components/dashboard/nescau-proactive-center";
 import { getMonthlyBirthdays } from "@/lib/analytics";
 import { requireAuthContext } from "@/lib/auth-context";
-import { canManageOperationsAdmin } from "@/lib/permissions";
+import { canManageFinancialAndHR, canManageOperationsAdmin } from "@/lib/permissions";
 import { getSaoPauloTodayDateString } from "@/lib/date";
 import {
   formatCurrencyBRL,
@@ -60,6 +61,7 @@ export default async function DashboardPage() {
   const { start, end } = getMonthDateBoundsSP(currentMonth);
   const expiringThreshold = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   const canManage = canManageOperationsAdmin(ctx);
+  const canViewProactive = canManageFinancialAndHR(ctx);
 
   const [
     presentCount,
@@ -343,6 +345,9 @@ export default async function DashboardPage() {
           );
         })}
       </div>
+
+      {/* Central Proativa da nescAU */}
+      {canViewProactive ? <NescauProactiveCenter compact /> : null}
 
       {/* Aniversariantes do Mês */}
       <div className="rounded-2xl border border-[#E6D9C8] bg-[#FFFFFF] p-5 shadow-xs">
