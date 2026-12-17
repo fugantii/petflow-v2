@@ -513,3 +513,35 @@ CREATE POLICY super_admin_only_saas_expense ON "SaasExpense"
   WITH CHECK (
     current_setting('app.rls_bypass', true) = 'on'
   );
+
+-- ============================================================================
+-- 6. LgpdAcceptanceLog e SaasCommercialDocument (LGPD & COMERCIAL SAAS)
+-- ============================================================================
+
+-- 6.1 LgpdAcceptanceLog (tenantId anulável apenas para SUPER_ADMIN)
+ALTER TABLE "LgpdAcceptanceLog" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "LgpdAcceptanceLog" FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_lgpd_acceptance_log ON "LgpdAcceptanceLog";
+CREATE POLICY tenant_isolation_lgpd_acceptance_log ON "LgpdAcceptanceLog"
+  FOR ALL
+  USING (
+    current_setting('app.rls_bypass', true) = 'on'
+    OR "tenantId" = NULLIF(current_setting('app.current_tenant_id', true), '')
+  )
+  WITH CHECK (
+    current_setting('app.rls_bypass', true) = 'on'
+    OR "tenantId" = NULLIF(current_setting('app.current_tenant_id', true), '')
+  );
+
+-- 6.2 SaasCommercialDocument (exclusivo Super-Admin e rotas públicas com bypass controlado)
+ALTER TABLE "SaasCommercialDocument" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "SaasCommercialDocument" FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS super_admin_only_saas_commercial_document ON "SaasCommercialDocument";
+CREATE POLICY super_admin_only_saas_commercial_document ON "SaasCommercialDocument"
+  FOR ALL
+  USING (
+    current_setting('app.rls_bypass', true) = 'on'
+  )
+  WITH CHECK (
+    current_setting('app.rls_bypass', true) = 'on'
+  );

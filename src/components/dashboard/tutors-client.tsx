@@ -21,6 +21,7 @@ import {
   removeCoTutorAction,
   saveTutorAction,
 } from "@/app/actions/tutor-actions";
+import { PasswordStrengthField } from "@/components/ui/password-strength-field";
 import {
   AdminPasswordButtons,
   AdminPasswordModals,
@@ -662,17 +663,14 @@ export function TutorsClient({
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                  Senha de acesso individual *
-                </label>
-                <input
+                <PasswordStrengthField
+                  id="coPassword"
+                  name="coPassword"
+                  label="Senha de acesso individual *"
                   required
-                  type="password"
-                  minLength={6}
                   value={coPassword}
-                  onChange={(e) => setCoPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
-                  className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+                  onChange={setCoPassword}
+                  context={{ email: coEmail, name: coName }}
                 />
               </div>
               <div>

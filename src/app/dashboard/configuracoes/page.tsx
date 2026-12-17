@@ -1,11 +1,13 @@
 import { redirect } from "next/navigation";
 import { BranchSettingsClient } from "@/components/dashboard/branch-settings-client";
 import type { BranchItem } from "@/components/dashboard/team-branch-client";
+import { LgpdTransparencyCard } from "@/components/legal/lgpd-transparency-card";
 import {
   TenantSubscriptionSection,
   type TenantSubscriptionInvoiceItem,
 } from "@/components/dashboard/tenant-subscription-section";
 import { requireScopedAuthContext } from "@/lib/auth-context";
+import { getLegalTermDocument } from "@/lib/legal-templates";
 import { canManageFinancialAndHR } from "@/lib/permissions";
 import { generatePixBrCode, normalizePixKey } from "@/lib/pix";
 import { prisma } from "@/lib/prisma";
@@ -147,6 +149,11 @@ export default async function ConfiguracoesPage() {
     })
   );
 
+  const staffTermDoc = getLegalTermDocument("STAFF", {
+    tenantName: ctx.tenant.name,
+    dpoEmail: platformSettings?.dpoEmail ?? platformSettings?.billingEmail ?? null,
+  });
+
   return (
     <div className="space-y-8">
       <BranchSettingsClient key={branch.id} branch={branch} />
@@ -169,6 +176,16 @@ export default async function ConfiguracoesPage() {
           invoices={subscriptionInvoices}
         />
       )}
+      <LgpdTransparencyCard
+        profileType="STAFF"
+        termVersion={ctx.lgpdTermVersion ?? staffTermDoc.version}
+        acceptedAtIso={ctx.lgpdAcceptedAt ? ctx.lgpdAcceptedAt.toISOString() : null}
+        marketingOptIn={false}
+        termTitle={staffTermDoc.title}
+        termHtml={staffTermDoc.html}
+        dpoEmail={platformSettings?.dpoEmail ?? platformSettings?.billingEmail ?? null}
+        tenantName={ctx.tenant.name}
+      />
     </div>
   );
 }

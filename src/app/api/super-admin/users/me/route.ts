@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
+import { validateStrongPassword } from "@/lib/password-policy";
 import { prisma } from "@/lib/prisma";
 
 const updateMeSchema = z.object({
@@ -49,9 +50,23 @@ export async function PATCH(request: Request) {
         { status: 400 }
       );
     }
-    if (!newPassword || newPassword.length < 8) {
+    if (!newPassword) {
       return NextResponse.json(
-        { error: "A nova senha deve ter no mínimo 8 caracteres." },
+        { error: "Informe a nova senha." },
+        { status: 400 }
+      );
+    }
+    const pwdCheck = validateStrongPassword(newPassword, {
+      email: ctx.email,
+      name,
+    });
+    if (!pwdCheck.valid) {
+      return NextResponse.json(
+        {
+          error:
+            pwdCheck.errors[0] ??
+            "A nova senha não atende à política de senha forte.",
+        },
         { status: 400 }
       );
     }
@@ -88,7 +103,13 @@ export async function PATCH(request: Request) {
     where: { id: ctx.userId },
     data: {
       name,
-      ...(nextPasswordHash ? { passwordHash: nextPasswordHash } : {}),
+      ...(nextPasswordHash
+        ? {
+            passwordHash: nextPasswordHash,
+            passwordChangedAt: new Date(),
+            mustChangePassword: false,
+          }
+        : {}),
     },
     select: {
       id: true,

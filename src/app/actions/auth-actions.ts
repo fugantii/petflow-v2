@@ -13,6 +13,7 @@ import {
   requireAuthContext,
 } from "@/lib/auth-context";
 import { prisma } from "@/lib/prisma";
+import { validateStrongPassword } from "@/lib/password-policy";
 import { checkRateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
 
 export interface LoginActionState {
@@ -152,10 +153,6 @@ export async function resetPasswordWithTokenAction(
     return { error: "Token de redefinição inválido." };
   }
 
-  if (password.length < 6) {
-    return { error: "A nova senha deve ter pelo menos 6 caracteres." };
-  }
-
   if (password !== confirmPassword) {
     return { error: "A confirmação da senha não confere." };
   }
@@ -166,6 +163,8 @@ export async function resetPasswordWithTokenAction(
       user: {
         select: {
           id: true,
+          name: true,
+          email: true,
           isActive: true,
           tenant: { select: { slug: true } },
         },
@@ -182,6 +181,16 @@ export async function resetPasswordWithTokenAction(
     return {
       error:
         "Este link de redefinição é inválido ou expirou. Solicite um novo ao administrador da creche.",
+    };
+  }
+
+  const pwdCheck = validateStrongPassword(password, {
+    email: tokenRecord.user.email,
+    name: tokenRecord.user.name,
+  });
+  if (!pwdCheck.valid) {
+    return {
+      error: pwdCheck.errors[0] ?? "A nova senha não atende aos requisitos de segurança.",
     };
   }
 
@@ -207,6 +216,7 @@ export async function resetPasswordWithTokenAction(
       where: { id: tokenRecord.userId },
       data: {
         passwordHash,
+        passwordChangedAt: now,
         mustChangePassword: false,
       },
     });

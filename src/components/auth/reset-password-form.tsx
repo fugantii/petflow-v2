@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { KeyRound, Lock, PawPrint, Sparkles } from "lucide-react";
+import { KeyRound, PawPrint, Sparkles } from "lucide-react";
+import { PasswordStrengthField } from "@/components/ui/password-strength-field";
 import {
   resetPasswordWithTokenAction,
   type ResetPasswordActionState,
@@ -32,6 +33,7 @@ export function ResetPasswordForm({
     resetPasswordWithTokenAction,
     initialState
   );
+  const [password, setPassword] = useState("");
 
   const loginHref = tenantSlug ? `/login/${tenantSlug}` : "/login";
 
@@ -72,27 +74,14 @@ export function ResetPasswordForm({
         <form action={formAction} className="space-y-4">
           <input type="hidden" name="token" value={token} />
 
-          <div>
-            <label
-              htmlFor="password"
-              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#6D4C41]"
-            >
-              Nova Senha
-            </label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8D6E63]" />
-              <input
-                id="password"
-                name="password"
-                type="password"
-                required
-                minLength={6}
-                autoComplete="new-password"
-                placeholder="Mínimo 6 caracteres"
-                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 py-2.5 pl-10 pr-3 text-sm text-[#3E2723] placeholder:text-[#A1887F] focus:border-[#7C4A21] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7C4A21]/15"
-              />
-            </div>
-          </div>
+          <PasswordStrengthField
+            id="password"
+            name="password"
+            label="Nova Senha"
+            value={password}
+            onChange={setPassword}
+            context={{ email: userEmail, name: userName }}
+          />
 
           <div>
             <label
@@ -108,7 +97,7 @@ export function ResetPasswordForm({
                 name="confirmPassword"
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 autoComplete="new-password"
                 placeholder="Repita a nova senha"
                 className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 py-2.5 pl-10 pr-3 text-sm text-[#3E2723] placeholder:text-[#A1887F] focus:border-[#7C4A21] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7C4A21]/15"

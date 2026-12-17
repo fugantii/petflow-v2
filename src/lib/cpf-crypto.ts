@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { normalizeCpf } from "@/lib/cpf-format";
+import { normalizeCpf, normalizeDocumentDigits } from "@/lib/cpf-format";
 
 /**
  * Criptografia AES-256-GCM e HMAC-SHA256 para proteção de CPF (LGPD).
@@ -73,4 +73,22 @@ export function hashCpf(rawDigits: string, tenantId: string): string {
     .createHmac("sha256", key)
     .update(`${tenantId}:${digits}`, "utf8")
     .digest("hex");
+}
+
+export function encryptSensitiveDocument(raw: string): string {
+  const digits = normalizeDocumentDigits(raw);
+  if (digits.length !== 11 && digits.length !== 14) {
+    throw new Error("Documento inválido para criptografia.");
+  }
+
+  const key = getDerivedKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([
+    cipher.update(digits, "utf8"),
+    cipher.final(),
+  ]);
+  const authTag = cipher.getAuthTag();
+
+  return `v1:${iv.toString("base64")}:${authTag.toString("base64")}:${encrypted.toString("base64")}`;
 }

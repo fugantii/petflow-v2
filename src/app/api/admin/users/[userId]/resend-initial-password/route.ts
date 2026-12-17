@@ -1,8 +1,8 @@
-import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { requireTenantAdminTargetUser } from "@/lib/admin-user-guard";
 import { getAppBaseUrl, sendInitialPasswordEmail } from "@/lib/mailer";
+import { generateStrongTempPassword } from "@/lib/password-generator";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
 
@@ -51,14 +51,14 @@ export async function POST(
       );
     }
 
-    const digits = crypto.randomInt(1000, 10000);
-    const tempPassword = `PetFlow@${digits}`;
+    const tempPassword = generateStrongTempPassword();
     const passwordHash = await bcrypt.hash(tempPassword, 10);
 
     await prisma.user.update({
       where: { id: targetUser.id },
       data: {
         passwordHash,
+        passwordChangedAt: new Date(),
         mustChangePassword: true,
       },
     });

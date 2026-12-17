@@ -7,6 +7,8 @@ import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
 import { encryptCpf, hashCpf } from "@/lib/cpf-crypto";
 import { isValidCpf, maskCpfLgpd, normalizeCpf } from "@/lib/cpf-format";
+import { generateStrongTempPassword } from "@/lib/password-generator";
+import { validateStrongPassword } from "@/lib/password-policy";
 import {
   CADASTRAL_FORBIDDEN_MESSAGE,
   canManageCadastral,
@@ -38,7 +40,7 @@ const addCoTutorSchema = z.object({
   relationship: z.string().trim().min(2, "Informe o parentesco / vínculo."),
   password: z
     .string()
-    .min(6, "A senha do co-tutor deve ter pelo menos 6 caracteres."),
+    .min(8, "A senha do co-tutor deve ter pelo menos 8 caracteres."),
   cpf: z.string().trim().optional(),
   cpfConsentAccepted: z.boolean().optional(),
 });
@@ -94,10 +96,22 @@ export async function saveTutorAction(
     let userId: string | null = existingUser?.id ?? null;
 
     if (!userId) {
-      const pwd =
-        data.initialPassword && data.initialPassword.trim().length >= 6
-          ? data.initialPassword.trim()
-          : "Tutor@2026";
+      const customPwd = data.initialPassword?.trim() ?? "";
+      if (customPwd.length > 0) {
+        const pwdCheck = validateStrongPassword(customPwd, {
+          email: data.email,
+          name: data.name,
+        });
+        if (!pwdCheck.valid) {
+          return {
+            ok: false,
+            message:
+              pwdCheck.errors[0] ??
+              "A senha inicial não atende à política de senha forte.",
+          };
+        }
+      }
+      const pwd = customPwd.length > 0 ? customPwd : generateStrongTempPassword();
       const passwordHash = await bcrypt.hash(pwd, 10);
 
       const newUser = await prisma.user.create({
@@ -107,6 +121,8 @@ export async function saveTutorAction(
           email: data.email,
           phone: data.phone,
           passwordHash,
+          passwordChangedAt: new Date(),
+          mustChangePassword: customPwd.length === 0,
           role: UserRole.TUTOR,
           jobRoles: [],
           allowedBranchIds: [branchId],
@@ -273,6 +289,19 @@ export async function addCoTutorAction(
     cpfPurposeValue = "IDENTIFICACAO_RETIRADA_AUTORIZADA";
   }
 
+  const pwdCheck = validateStrongPassword(data.password, {
+    email: data.email,
+    name: data.name,
+  });
+  if (!pwdCheck.valid) {
+    return {
+      ok: false,
+      message:
+        pwdCheck.errors[0] ??
+        "A senha do co-tutor não atende à política de senha forte.",
+    };
+  }
+
   const passwordHash = await bcrypt.hash(data.password, 10);
 
   await prisma.$transaction(async (tx) => {
@@ -286,6 +315,7 @@ export async function addCoTutorAction(
           email: data.email,
           phone: data.phone,
           passwordHash,
+          passwordChangedAt: new Date(),
           role: UserRole.TUTOR,
           jobRoles: [],
           allowedBranchIds: [branchId],

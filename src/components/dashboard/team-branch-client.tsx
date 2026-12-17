@@ -17,6 +17,7 @@ import {
   saveBranchAction,
   saveTeamMemberAction,
 } from "@/app/actions/team-actions";
+import { PasswordStrengthField } from "@/components/ui/password-strength-field";
 import {
   AdminPasswordButtons,
   AdminPasswordModals,
@@ -602,19 +603,23 @@ export function TeamBranchClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-[#6D4C41]">
-                    {editingMemberId ? "Nova senha (opcional)" : "Senha inicial *"}
-                  </label>
-                  <input
-                    type="password"
-                    required={!editingMemberId}
-                    minLength={6}
-                    value={memberPassword}
-                    onChange={(e) => setMemberPassword(e.target.value)}
-                    placeholder={
-                      editingMemberId ? "Deixe em branco para manter" : "Mínimo 6 caracteres"
+                  <PasswordStrengthField
+                    id="memberPassword"
+                    name="memberPassword"
+                    label={
+                      editingMemberId
+                        ? "Nova senha (opcional)"
+                        : "Senha inicial *"
                     }
-                    className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723]"
+                    required={!editingMemberId}
+                    value={memberPassword}
+                    onChange={setMemberPassword}
+                    placeholder={
+                      editingMemberId
+                        ? "Deixe em branco para manter"
+                        : "Mínimo 8 caracteres ou frase-senha 14+"
+                    }
+                    context={{ email: memberEmail, name: memberName }}
                   />
                 </div>
               </div>

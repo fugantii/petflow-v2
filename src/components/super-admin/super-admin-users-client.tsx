@@ -14,6 +14,7 @@ import {
   UserCog,
   X,
 } from "lucide-react";
+import { PasswordStrengthField } from "@/components/ui/password-strength-field";
 
 export interface SuperAdminUserItem {
   id: string;
@@ -327,16 +328,14 @@ export function SuperAdminUsersClient({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#6D4C41]">
-                Nova Senha (mínimo 8 caracteres)
-              </label>
-              <input
-                type="password"
+              <PasswordStrengthField
+                id="meNewPassword"
+                name="meNewPassword"
+                label="Nova Senha (política forte)"
+                required={false}
                 value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="••••••••"
-                autoComplete="new-password"
-                className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723] focus:border-[#7C4A21] focus:bg-white focus:outline-none"
+                onChange={setNewPassword}
+                context={{ email: currentUser.email, name: myName }}
               />
             </div>
 
@@ -516,16 +515,14 @@ export function SuperAdminUsersClient({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#6D4C41]">
-                  Senha inicial (mínimo 8 caracteres)
-                </label>
-                <input
-                  type="password"
+                <PasswordStrengthField
+                  id="createSuperAdminPassword"
+                  name="createSuperAdminPassword"
+                  label="Senha inicial (política forte)"
                   required
-                  minLength={8}
                   value={createPassword}
-                  onChange={(e) => setCreatePassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723] focus:border-[#7C4A21] focus:bg-white focus:outline-none"
+                  onChange={setCreatePassword}
+                  context={{ email: createEmail, name: createName }}
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -630,16 +627,14 @@ export function SuperAdminUsersClient({
             </div>
             <form onSubmit={handleResetPassword} className="space-y-3.5">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#6D4C41]">
-                  Nova Senha (mínimo 8 caracteres)
-                </label>
-                <input
-                  type="password"
+                <PasswordStrengthField
+                  id="resetSuperAdminPassword"
+                  name="resetSuperAdminPassword"
+                  label="Nova Senha (política forte)"
                   required
-                  minLength={8}
                   value={resetPassword}
-                  onChange={(e) => setResetPassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#DFD2C0] bg-[#FAF6F0]/60 px-3 py-2 text-sm text-[#3E2723] focus:border-[#7C4A21] focus:bg-white focus:outline-none"
+                  onChange={setResetPassword}
+                  context={{ email: resetUser.email, name: resetUser.name }}
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">

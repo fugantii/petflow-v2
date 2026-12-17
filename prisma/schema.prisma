@@ -172,6 +172,8 @@ model Tenant {
   replacementCredits ReplacementCredit[]
   replacementRequests ReplacementRequest[]
   saasInvoices       SaasInvoice[]
+  lgpdAcceptanceLogs LgpdAcceptanceLog[]
+  saasCommercialDocuments SaasCommercialDocument[]
 }
 
 model Branch {
@@ -250,9 +252,12 @@ model User {
   isAlsoTutor           Boolean   @default(false)
   exemptFromServiceFees Boolean   @default(false)
   mustChangePassword    Boolean   @default(false)
+  passwordChangedAt     DateTime?
   isActive              Boolean   @default(true)
   lgpdAcceptedAt        DateTime?
   lgpdAcceptedIp        String?
+  lgpdTermVersion       String?
+  lgpdMarketingOptIn    Boolean   @default(false)
   createdAt             DateTime  @default(now())
 
   tenant              Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -268,6 +273,8 @@ model User {
   actedNescauInsights        NescauInsight[]      @relation("ActedNescauInsights")
   requestedCoTutorRequests   CoTutorRequest[]     @relation("RequestedCoTutorRequests")
   reviewedCoTutorRequests    CoTutorRequest[]     @relation("ReviewedCoTutorRequests")
+  lgpdAcceptanceLogs         LgpdAcceptanceLog[]
+  createdCommercialDocs      SaasCommercialDocument[]
 
   @@index([tenantId])
 }
@@ -886,16 +893,88 @@ model ReplacementRequest {
 // ============================================================================
 
 model PlatformBillingSettings {
-  id               String   @id @default("default")
-  companyName      String   @default("PetFlow")
-  pixKey           String?
-  pixKeyType       String?
-  pixRecipientName String?
-  pixCity          String?  @default("SAO PAULO")
-  defaultDueDay    Int      @default(10)
-  billingEmail     String?
-  notes            String?
-  updatedAt        DateTime @updatedAt
+  id                       String   @id @default("default")
+  companyName              String   @default("PetFlow")
+  legalName                String?
+  documentNumber           String?
+  address                  String?
+  forumCity                String?  @default("São Paulo/SP")
+  dpoEmail                 String?
+  pixKey                   String?
+  pixKeyType               String?
+  pixRecipientName         String?
+  pixCity                  String?  @default("SAO PAULO")
+  defaultDueDay            Int      @default(10)
+  defaultSetupFee          Float    @default(0)
+  defaultTrialDays         Int      @default(14)
+  defaultReadjustmentIndex String?  @default("IPCA")
+  incidentNoticeHours      Int      @default(48)
+  billingEmail             String?
+  notes                    String?
+  updatedAt                DateTime @updatedAt
+}
+
+model LgpdAcceptanceLog {
+  id             String   @id @default(cuid())
+  userId         String
+  tenantId       String?
+  profileType    String
+  termVersion    String
+  contentSha256  String
+  marketingOptIn Boolean  @default(false)
+  ipAddress      String?
+  userAgent      String?
+  acceptedAt     DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId, acceptedAt])
+  @@index([tenantId, profileType, termVersion])
+}
+
+model SaasCommercialDocument {
+  id                          String    @id @default(cuid())
+  tenantId                    String?
+  type                        String
+  status                      String    @default("DRAFT")
+  version                     String    @default("1.0")
+  title                       String
+  recipientCompanyName        String
+  recipientCnpj               String?
+  recipientContactName        String
+  recipientEmail              String
+  recipientPhone              String?
+  planName                    String
+  monthlyFee                  Float
+  setupFee                    Float     @default(0)
+  trialDays                   Int       @default(14)
+  billingDueDay               Int       @default(10)
+  includedModulesJson         Json
+  customNotes                 String?   @db.Text
+  contentHtml                 String    @db.Text
+  contentSha256               String
+  publicTokenHash             String?   @unique
+  expiresAt                   DateTime?
+  sentAt                      DateTime?
+  viewedAt                    DateTime?
+  acceptedAt                  DateTime?
+  acceptedByName              String?
+  acceptedByRole              String?
+  acceptedByEmail             String?
+  acceptedByDocumentMasked    String?
+  acceptedByDocumentEncrypted String?
+  acceptedIp                  String?
+  acceptedUserAgent           String?
+  createdByUserId             String
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
+
+  tenant        Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  createdByUser User    @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, type, status])
+  @@index([status, createdAt])
 }
 
 model SaasInvoice {

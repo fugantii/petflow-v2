@@ -609,3 +609,121 @@ export async function sendCoTutorWelcomeEmail(params: {
     html,
   });
 }
+
+export async function sendCommercialDocumentEmail(params: {
+  to: string;
+  recipientName: string;
+  recipientCompanyName: string;
+  docType: "PROPOSAL" | "SAAS_CONTRACT" | string;
+  title: string;
+  monthlyFeeLabel: string;
+  expiresAtLabel?: string | null;
+  publicUrl: string;
+}): Promise<SendMailResult> {
+  const isContract = params.docType === "SAAS_CONTRACT";
+  const docLabel = isContract
+    ? "Contrato SaaS & Anexo LGPD (DPA)"
+    : "Proposta Comercial";
+  const safeName = escapeHtml(params.recipientName);
+  const safeCompany = escapeHtml(params.recipientCompanyName);
+  const safeTitle = escapeHtml(params.title);
+  const safeAmount = escapeHtml(params.monthlyFeeLabel);
+  const safeUrl = escapeHtml(params.publicUrl);
+
+  const html = buildEmailLayout({
+    tenantName: "PetFlow Comercial",
+    title: `${docLabel} disponível para leitura e aceite`,
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3E2723;">
+        Olá, <strong>${safeName}</strong>! Preparamos o documento abaixo para <strong>${safeCompany}</strong>:
+      </p>
+      <div style="margin:16px 0;padding:14px;background-color:#FAF6F0;border:1px solid #E6D9C8;border-radius:12px;font-size:13px;line-height:1.7;">
+        <div><strong>Documento:</strong> ${safeTitle}</div>
+        <div><strong>Mensalidade:</strong> ${safeAmount}</div>
+        ${
+          params.expiresAtLabel
+            ? `<div><strong>Validade:</strong> ${escapeHtml(params.expiresAtLabel)}</div>`
+            : ""
+        }
+      </div>
+      <p style="margin:0 0 18px 0;">
+        <a href="${safeUrl}" style="display:inline-block;background-color:#7C4A21;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px;">
+          Visualizar e Confirmar Aceite
+        </a>
+      </p>
+      <p style="margin:0;font-size:12px;color:#8D6E63;word-break:break-all;">
+        Link direto: <a href="${safeUrl}" style="color:#7C4A21;">${safeUrl}</a>
+      </p>
+    `,
+  });
+
+  const text = [
+    `Olá, ${params.recipientName}!`,
+    `${docLabel} para ${params.recipientCompanyName}: ${params.title}`,
+    `Mensalidade: ${params.monthlyFeeLabel}`,
+    `Acesse o link para leitura e aceite eletrônico: ${params.publicUrl}`,
+  ].join("\n");
+
+  return sendSingleEmail({
+    to: params.to,
+    subject: `${docLabel} — ${params.recipientCompanyName} (PetFlow)`,
+    text,
+    html,
+  });
+}
+
+export async function sendCommercialAcceptanceConfirmationEmail(params: {
+  to: string[];
+  recipientCompanyName: string;
+  docType: "PROPOSAL" | "SAAS_CONTRACT" | string;
+  title: string;
+  acceptedAtLabel: string;
+  acceptedByName: string;
+  acceptedByDocumentMasked: string;
+  verificationCode: string;
+}): Promise<void> {
+  const isContract = params.docType === "SAAS_CONTRACT";
+  const docLabel = isContract
+    ? "Contrato SaaS & Anexo LGPD (DPA)"
+    : "Proposta Comercial";
+
+  const html = buildEmailLayout({
+    tenantName: "PetFlow Comercial",
+    title: `Comprovante de Aceite Eletrônico — ${docLabel}`,
+    bodyHtml: `
+      <p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3E2723;">
+        Confirmamos o registro de aceite eletrônico do documento abaixo para <strong>${escapeHtml(params.recipientCompanyName)}</strong>.
+      </p>
+      <div style="margin:16px 0;padding:14px;background-color:#FAF6F0;border:1px solid #E6D9C8;border-radius:12px;font-size:13px;line-height:1.7;">
+        <div><strong>Documento:</strong> ${escapeHtml(params.title)}</div>
+        <div><strong>Responsável pelo aceite:</strong> ${escapeHtml(params.acceptedByName)} (${escapeHtml(params.acceptedByDocumentMasked)})</div>
+        <div><strong>Data/Hora:</strong> ${escapeHtml(params.acceptedAtLabel)}</div>
+        <div><strong>Código de Verificação:</strong> <code>${escapeHtml(params.verificationCode)}</code></div>
+      </div>
+    `,
+  });
+
+  const text = [
+    `Comprovante de Aceite Eletrônico — ${docLabel}`,
+    `Empresa: ${params.recipientCompanyName}`,
+    `Documento: ${params.title}`,
+    `Responsável: ${params.acceptedByName} (${params.acceptedByDocumentMasked})`,
+    `Data/Hora: ${params.acceptedAtLabel}`,
+    `Código de Verificação: ${params.verificationCode}`,
+  ].join("\n");
+
+  const uniqueEmails = Array.from(
+    new Set(params.to.map((e) => e.trim()).filter(Boolean))
+  );
+
+  for (const email of uniqueEmails) {
+    await sendSingleEmail({
+      to: email,
+      subject: `Aceite Confirmado: ${params.title} — ${params.recipientCompanyName}`,
+      text,
+      html,
+    }).catch((err) => {
+      console.error("Erro ao enviar confirmação de aceite comercial:", err);
+    });
+  }
+}

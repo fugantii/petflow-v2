@@ -33,7 +33,10 @@ export interface AuthContext {
   jobRoles: string[];
   isAlsoTutor: boolean;
   exemptFromServiceFees: boolean;
+  mustChangePassword: boolean;
   lgpdAcceptedAt: Date | null;
+  lgpdTermVersion: string | null;
+  lgpdMarketingOptIn: boolean;
   isSuperAdmin: boolean;
   isSupportMode: boolean;
   tenantId: string | null;
@@ -69,7 +72,10 @@ export const resolveAuthContextOrNull = cache(
       allowedBranchIds: true,
       isAlsoTutor: true,
       exemptFromServiceFees: true,
+      mustChangePassword: true,
       lgpdAcceptedAt: true,
+      lgpdTermVersion: true,
+      lgpdMarketingOptIn: true,
       isActive: true,
     },
   });
@@ -109,7 +115,10 @@ export const resolveAuthContextOrNull = cache(
       jobRoles: user.jobRoles,
       isAlsoTutor: user.isAlsoTutor,
       exemptFromServiceFees: user.exemptFromServiceFees,
+      mustChangePassword: user.mustChangePassword,
       lgpdAcceptedAt: user.lgpdAcceptedAt,
+      lgpdTermVersion: user.lgpdTermVersion,
+      lgpdMarketingOptIn: user.lgpdMarketingOptIn,
       isSuperAdmin,
       isSupportMode: false,
       tenantId: null,
@@ -173,7 +182,10 @@ export const resolveAuthContextOrNull = cache(
     jobRoles: user.jobRoles,
     isAlsoTutor: user.isAlsoTutor,
     exemptFromServiceFees: user.exemptFromServiceFees,
+    mustChangePassword: user.mustChangePassword,
     lgpdAcceptedAt: user.lgpdAcceptedAt,
+    lgpdTermVersion: user.lgpdTermVersion,
+    lgpdMarketingOptIn: user.lgpdMarketingOptIn,
     isSuperAdmin,
     isSupportMode,
     tenantId: tenant.id,

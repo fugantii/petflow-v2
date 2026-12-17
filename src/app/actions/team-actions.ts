@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireScopedAuthContext } from "@/lib/auth-context";
 import { deriveRoleFromJobRoles } from "@/lib/constants";
 import { canManageFinancialAndHR } from "@/lib/permissions";
+import { validateStrongPassword } from "@/lib/password-policy";
 import { prisma } from "@/lib/prisma";
 
 export interface TeamActionResult {
@@ -195,10 +196,16 @@ export async function saveTeamMemberAction(
   const defaultTutorBranchId = filteredBranchIds[0] ?? ctx.branchId;
 
   if (!data.id) {
-    if (!data.password || data.password.length < 6) {
+    const pwdCheck = validateStrongPassword(data.password ?? "", {
+      email: data.email,
+      name: data.name,
+    });
+    if (!data.password || !pwdCheck.valid) {
       return {
         ok: false,
-        message: "A senha inicial deve ter pelo menos 6 caracteres.",
+        message:
+          pwdCheck.errors[0] ??
+          "A senha inicial não atende à política de senha forte.",
       };
     }
 
@@ -220,6 +227,7 @@ export async function saveTeamMemberAction(
           email: data.email,
           phone: data.phone || null,
           passwordHash,
+          passwordChangedAt: new Date(),
           role: derivedRole,
           jobRoles: data.jobRoles,
           allowedBranchIds: filteredBranchIds,
@@ -299,15 +307,23 @@ export async function saveTeamMemberAction(
     return { ok: false, message: "Já existe outro usuário com este e-mail." };
   }
 
-  if (data.password && data.password.length > 0 && data.password.length < 6) {
-    return {
-      ok: false,
-      message: "A nova senha deve ter pelo menos 6 caracteres.",
-    };
+  if (data.password && data.password.length > 0) {
+    const pwdCheck = validateStrongPassword(data.password, {
+      email: data.email,
+      name: data.name,
+    });
+    if (!pwdCheck.valid) {
+      return {
+        ok: false,
+        message:
+          pwdCheck.errors[0] ??
+          "A nova senha não atende à política de senha forte.",
+      };
+    }
   }
 
   const nextPasswordHash =
-    data.password && data.password.length >= 6
+    data.password && data.password.length > 0
       ? await bcrypt.hash(data.password, 10)
       : undefined;
 
@@ -318,7 +334,13 @@ export async function saveTeamMemberAction(
         name: data.name,
         email: data.email,
         phone: data.phone || null,
-        ...(nextPasswordHash ? { passwordHash: nextPasswordHash } : {}),
+        ...(nextPasswordHash
+          ? {
+              passwordHash: nextPasswordHash,
+              passwordChangedAt: new Date(),
+              mustChangePassword: false,
+            }
+          : {}),
         role: derivedRole,
         jobRoles: data.jobRoles,
         allowedBranchIds: filteredBranchIds,

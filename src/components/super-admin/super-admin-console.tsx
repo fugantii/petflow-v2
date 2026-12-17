@@ -12,6 +12,7 @@ import {
   Dog,
   Edit3,
   FileSpreadsheet,
+  FileText,
   Headset,
   LogOut,
   Mail,
@@ -233,6 +234,14 @@ export function SuperAdminConsole({
             >
               <BadgeDollarSign className="h-4 w-4" />
               Financeiro &amp; Planos PetFlow
+            </Link>
+
+            <Link
+              href="/super-admin/comercial"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#7C4A21] bg-[#FAF6F0] px-3.5 py-2 text-sm font-semibold text-[#7C4A21] transition hover:bg-[#EFE6DA]"
+            >
+              <FileText className="h-4 w-4" />
+              Propostas &amp; Contratos SaaS
             </Link>
 
             <Link

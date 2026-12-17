@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
+import { validateStrongPassword } from "@/lib/password-policy";
 import { prisma } from "@/lib/prisma";
 
 const patchUserSchema = z.object({
@@ -51,7 +52,7 @@ export async function PATCH(
 
   const target = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, role: true, email: true, isActive: true },
+    select: { id: true, name: true, role: true, email: true, isActive: true },
   });
 
   if (!target || target.role !== "SUPER_ADMIN") {
@@ -103,6 +104,23 @@ export async function PATCH(
     }
   }
 
+  if (newPassword) {
+    const pwdCheck = validateStrongPassword(newPassword, {
+      email: normalizedEmail ?? target.email,
+      name: name ?? target.name,
+    });
+    if (!pwdCheck.valid) {
+      return NextResponse.json(
+        {
+          error:
+            pwdCheck.errors[0] ??
+            "A nova senha não atende à política de senha forte.",
+        },
+        { status: 400 }
+      );
+    }
+  }
+
   const passwordHash = newPassword
     ? await bcrypt.hash(newPassword, 10)
     : undefined;
@@ -112,7 +130,13 @@ export async function PATCH(
     data: {
       ...(name !== undefined ? { name } : {}),
       ...(normalizedEmail !== undefined ? { email: normalizedEmail } : {}),
-      ...(passwordHash !== undefined ? { passwordHash } : {}),
+      ...(passwordHash !== undefined
+        ? {
+            passwordHash,
+            passwordChangedAt: new Date(),
+            mustChangePassword: false,
+          }
+        : {}),
       ...(isActive !== undefined ? { isActive } : {}),
     },
     select: {

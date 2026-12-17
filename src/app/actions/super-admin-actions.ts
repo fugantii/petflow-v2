@@ -11,6 +11,7 @@ import {
   SUPPORT_TENANT_COOKIE,
   requireSuperAdminContext,
 } from "@/lib/auth-context";
+import { validateStrongPassword } from "@/lib/password-policy";
 import { prisma } from "@/lib/prisma";
 import {
   ALLOWED_IMAGE_MIMES,
@@ -43,7 +44,7 @@ const createTenantSchema = z.object({
   adminEmail: z.string().trim().toLowerCase().email("Informe um e-mail válido para o admin."),
   adminPassword: z
     .string()
-    .min(6, "A senha do administrador inicial deve ter pelo menos 6 caracteres."),
+    .min(8, "A senha do administrador inicial deve ter pelo menos 8 caracteres."),
 });
 
 const updateTenantSchema = z.object({
@@ -100,6 +101,19 @@ export async function createTenantAction(
     };
   }
 
+  const pwdCheck = validateStrongPassword(data.adminPassword, {
+    email: data.adminEmail,
+    name: data.adminName,
+  });
+  if (!pwdCheck.valid) {
+    return {
+      ok: false,
+      message:
+        pwdCheck.errors[0] ??
+        "A senha do administrador não atende à política de senha forte.",
+    };
+  }
+
   const passwordHash = await bcrypt.hash(data.adminPassword, 10);
 
   try {
@@ -130,6 +144,7 @@ export async function createTenantAction(
           name: data.adminName,
           email: data.adminEmail,
           passwordHash,
+          passwordChangedAt: new Date(),
           role: UserRole.TENANT_ADMIN,
           jobRoles: ["ADMIN", "MANAGER"],
           allowedBranchIds: [branch.id],

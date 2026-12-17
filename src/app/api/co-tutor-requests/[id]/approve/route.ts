@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
@@ -6,6 +5,7 @@ import { UserRole } from "@prisma/client";
 import { z } from "zod";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
 import { sendCoTutorWelcomeEmail } from "@/lib/mailer";
+import { generateStrongTempPassword } from "@/lib/password-generator";
 import { canManageOperationsAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
@@ -14,11 +14,6 @@ export const dynamic = "force-dynamic";
 const approveSchema = z.object({
   adminNote: z.string().trim().max(500).optional(),
 });
-
-function generateStrongTempPassword(): string {
-  const bytes = crypto.randomBytes(6).toString("base64url");
-  return `Pf@${bytes}9`;
-}
 
 export async function POST(
   request: Request,
@@ -120,6 +115,7 @@ export async function POST(
             email: reqRow.email,
             phone: reqRow.phone,
             passwordHash,
+            passwordChangedAt: now,
             role: UserRole.TUTOR,
             jobRoles: [],
             allowedBranchIds: [ctx.branchId!],

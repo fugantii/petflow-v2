@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveAuthContextOrNull } from "@/lib/auth-context";
+import { validateStrongPassword } from "@/lib/password-policy";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -69,6 +70,20 @@ export async function POST(request: Request) {
   }
 
   const normalizedEmail = parsed.data.email.toLowerCase();
+  const pwdCheck = validateStrongPassword(parsed.data.password, {
+    email: normalizedEmail,
+    name: parsed.data.name,
+  });
+  if (!pwdCheck.valid) {
+    return NextResponse.json(
+      {
+        error:
+          pwdCheck.errors[0] ??
+          "A senha inicial não atende à política de senha forte.",
+      },
+      { status: 400 }
+    );
+  }
   const existing = await prisma.user.findUnique({
     where: { email: normalizedEmail },
     select: { id: true },
@@ -87,6 +102,7 @@ export async function POST(request: Request) {
       name: parsed.data.name,
       email: normalizedEmail,
       passwordHash,
+      passwordChangedAt: new Date(),
       role: "SUPER_ADMIN",
       tenantId: null,
       isActive: true,

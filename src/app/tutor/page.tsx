@@ -3,6 +3,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, LogOut, PawPrint } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth-actions";
+import { MustChangePasswordBanner } from "@/components/auth/must-change-password-banner";
+import { LgpdFirstAccessModal } from "@/components/legal/lgpd-first-access-modal";
+import { LgpdTransparencyCard } from "@/components/legal/lgpd-transparency-card";
 import { NescauWidget } from "@/components/nescau/nescau-widget";
 import {
   TutorPortalClient,
@@ -28,6 +31,10 @@ import { getSaoPauloDayBounds, getSaoPauloTodayDateString } from "@/lib/date";
 import { resolveLedgerItemsBreakdown } from "@/lib/finance-breakdown";
 import { formatDisplayGreetingName } from "@/lib/format";
 import { sanitizeContractHtml } from "@/lib/html-security";
+import {
+  getLegalTermDocument,
+  TUTOR_TERM_VERSION,
+} from "@/lib/legal-templates";
 import {
   getTenantNescauFlags,
   resolveNescauAccess,
@@ -763,8 +770,27 @@ export default async function TutorPortalPage() {
       .authorizedPickups ??
     null;
 
+  const platformSettings = await prisma.platformBillingSettings.findUnique({
+    where: { id: "default" },
+    select: { dpoEmail: true, billingEmail: true },
+  });
+  const dpoEmail =
+    platformSettings?.dpoEmail ?? platformSettings?.billingEmail ?? null;
+  const tutorTermDoc = getLegalTermDocument("TUTOR", {
+    tenantName: ctx.tenant?.name ?? null,
+    dpoEmail,
+  });
+  const requiresTutorLgpd =
+    !ctx.isSuperAdmin &&
+    (!ctx.lgpdAcceptedAt || ctx.lgpdTermVersion !== TUTOR_TERM_VERSION);
+
   return (
     <div className="min-h-screen bg-[#FAF6F0] text-[#3E2723]">
+      <MustChangePasswordBanner
+        mustChangePassword={ctx.mustChangePassword && !ctx.isSuperAdmin}
+        userEmail={ctx.email}
+        userName={ctx.name}
+      />
       <header className="border-b border-[#E6D9C8] bg-[#FFFFFF] print:hidden">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-5 py-4">
           <div className="flex items-center gap-3">
@@ -821,7 +847,7 @@ export default async function TutorPortalPage() {
           todaySP={todaySP}
           currentMonthSP={currentMonthSP}
           tenantName={ctx.tenant?.name ?? "PetFlow"}
-          requiresLgpdAcceptance={!ctx.isSuperAdmin && !ctx.lgpdAcceptedAt}
+          requiresLgpdAcceptance={false}
           hasExemptBenefit={hasExemptBenefit}
           dogs={dogs}
           activePickupNotices={activePickupNotices}
@@ -845,7 +871,28 @@ export default async function TutorPortalPage() {
           ownDogBirthdays={ownDogBirthdays}
           branchBirthdaysMural={branchBirthdaysMural}
         />
+        <div className="mt-8">
+          <LgpdTransparencyCard
+            profileType="TUTOR"
+            termVersion={ctx.lgpdTermVersion ?? tutorTermDoc.version}
+            acceptedAtIso={ctx.lgpdAcceptedAt ? ctx.lgpdAcceptedAt.toISOString() : null}
+            marketingOptIn={ctx.lgpdMarketingOptIn}
+            termTitle={tutorTermDoc.title}
+            termHtml={tutorTermDoc.html}
+            dpoEmail={dpoEmail}
+            tenantName={ctx.tenant?.name ?? "PetFlow"}
+          />
+        </div>
       </main>
+
+      <LgpdFirstAccessModal
+        open={requiresTutorLgpd}
+        profileType="TUTOR"
+        termVersion={tutorTermDoc.version}
+        title={tutorTermDoc.title}
+        termHtml={tutorTermDoc.html}
+        tenantName={ctx.tenant?.name ?? "PetFlow"}
+      />
 
       <footer className="border-t border-[#E6D9C8] bg-[#FFFFFF] px-5 py-4 text-xs text-[#6D4C41] print:hidden">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">

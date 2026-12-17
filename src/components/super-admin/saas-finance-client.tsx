@@ -560,6 +560,12 @@ export function SaasFinanceClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/super-admin/comercial"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#7C4A21] bg-white px-3 py-2 text-xs font-semibold text-[#7C4A21] hover:bg-[#FAF6F0]"
+            >
+              Propostas &amp; Contratos SaaS
+            </Link>
             <input
               type="month"
               value={month}
