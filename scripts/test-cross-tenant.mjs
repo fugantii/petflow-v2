@@ -33,7 +33,10 @@ const BASE_URL = (process.env.TEST_BASE_URL || "http://127.0.0.1:3000").replace(
   /\/+$/,
   ""
 );
-const prisma = new PrismaClient();
+const adminDatasourceUrl = process.env.DIRECT_URL || process.env.DATABASE_URL;
+const prisma = new PrismaClient(
+  adminDatasourceUrl ? { datasourceUrl: adminDatasourceUrl } : undefined
+);
 
 const TINY_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";

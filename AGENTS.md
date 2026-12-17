@@ -15,6 +15,7 @@ Este arquivo define regras obrigatórias e inegociáveis para qualquer pessoa ou
 - Todas as queries de dados de negócio no banco (`prisma.*`) **devem** filtrar explicitamente por `tenantId` e `branchId` obtidos no servidor via helper central `requireAuthContext()` (`src/lib/auth-context.ts`).
 - **Nunca** confiar em `tenantId`, `branchId`, `userId` ou `tutorId` enviados pelo frontend sem validar o pertencimento ao contexto autenticado da sessão.
 - Apenas usuários com role `SUPER_ADMIN` podem operar sem `tenantId` fixo (com auditoria explícita).
+- **Row-Level Security (RLS no Neon/PostgreSQL):** Após a ativação da role `petflow_app` e das policies em `prisma/rls/`, todas as queries de negócio com `tenantId` devem ser executadas via `withTenantRls(tenantId, fn)` (`src/lib/db-rls.ts`), e fluxos globais/pré-login/Super-Admin estritamente autorizados via `withPlatformRls(reason, fn)`. Toda nova tabela criada no `prisma/schema.prisma` deve incluir `ENABLE ROW LEVEL SECURITY`, `FORCE ROW LEVEL SECURITY` e suas policies na própria migration.
 
 ---
 
